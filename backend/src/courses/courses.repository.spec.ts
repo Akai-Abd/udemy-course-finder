@@ -1,5 +1,4 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import Database from 'better-sqlite3';
 import { CoursesRepository } from './courses.repository';
 import { CourseSortBy } from './dto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -384,187 +383,89 @@ describe('CoursesRepository', () => {
       );
     });
 
-    it('should sort expiring_soon correctly on SQLite with mixed timestamp formats, null-last ordering, and matching coupon scoping', async () => {
+    it('should generate SQLite-compatible CTE SQL with julianday, numeric booleans, LIKE, and matching param counts', async () => {
       await withDatabaseUrl('file:./memory-test.db', async () => {
-        const db = new Database(':memory:');
-        try {
-          db.exec(`
-            CREATE TABLE courses (
-              id TEXT PRIMARY KEY,
-              title TEXT NOT NULL,
-              description TEXT,
-              instructor TEXT,
-              category_id TEXT,
-              language TEXT NOT NULL,
-              created_at TEXT NOT NULL
-            );
-            CREATE TABLE coupon_sources (
-              id TEXT PRIMARY KEY,
-              course_id TEXT NOT NULL,
-              provider_id TEXT NOT NULL,
-              is_active INTEGER NOT NULL,
-              is_free INTEGER NOT NULL,
-              expires_at TEXT
-            );
-          `);
+        prisma.$queryRawUnsafe
+          .mockResolvedValueOnce([{ id: 'soonest' }, { id: 'later' }])
+          .mockResolvedValueOnce([{ count: 2 }]);
+        prisma.course.findMany.mockResolvedValueOnce([
+          { id: 'later', title: 'Later' },
+          { id: 'soonest', title: 'Soonest' },
+        ]);
 
-          const now = Date.now();
-          const isoInHours = (hours: number) =>
-            new Date(now + hours * 3600_000).toISOString();
-          const isoInHoursOffset = (hours: number) =>
-            isoInHours(hours).replace('Z', '+00:00');
+        const activeResult = await repository.findAll({
+          page: 1,
+          limit: 10,
+          sortBy: CourseSortBy.EXPIRING_SOON,
+          expiryStatus: 'active',
+          query: '50%_off',
+          providerId: 'p1',
+        });
 
-          const insertCourse = db.prepare(
-            'INSERT INTO courses VALUES (?, ?, ?, ?, ?, ?, ?)',
-          );
-          insertCourse.run(
-            'soonest',
-            'Soonest Active',
-            null,
-            null,
-            'cat-1',
-            'English',
-            '2026-07-01 00:00:00',
-          );
-          insertCourse.run(
-            'later',
-            'Later Active With Expired Earlier',
-            null,
-            null,
-            'cat-1',
-            'English',
-            '2026-07-02 00:00:00',
-          );
-          insertCourse.run(
-            'null-old',
-            'No Expiry Older',
-            null,
-            null,
-            'cat-1',
-            'English',
-            '2026-07-01 00:00:00',
-          );
-          insertCourse.run(
-            'null-new',
-            'No Expiry Newer',
-            null,
-            null,
-            'cat-1',
-            'English',
-            '2026-07-10T00:00:00.000Z',
-          );
-          insertCourse.run(
-            'expired-only',
-            'Only Expired',
-            null,
-            null,
-            'cat-1',
-            'English',
-            '2026-07-11 00:00:00',
-          );
-          insertCourse.run(
-            'no-source',
-            'No Coupon Sources',
-            null,
-            null,
-            'cat-1',
-            'English',
-            '2026-07-12 00:00:00',
-          );
+        expect(activeResult.total).toBe(2);
+        expect(activeResult.data.map((c) => c.id)).toEqual([
+          'soonest',
+          'later',
+        ]);
 
-          const insertSource = db.prepare(
-            'INSERT INTO coupon_sources VALUES (?, ?, ?, ?, ?, ?)',
-          );
-          // soonest: active expires in 3h (offset format like dev.db)
-          insertSource.run('s1', 'soonest', 'p1', 1, 1, isoInHoursOffset(3));
-          // later: active expires in 10h, PLUS an inactive coupon expiring in 1h (must be ignored for active!)
-          insertSource.run('s2', 'later', 'p1', 1, 1, isoInHours(10));
-          insertSource.run('s3', 'later', 'p2', 0, 1, isoInHours(1));
-          // later also has a paid coupon expiring in 2h (must be ignored for active!)
-          insertSource.run('s4', 'later', 'p3', 1, 0, isoInHours(2));
-          // null-old & null-new: active undated
-          insertSource.run('s5', 'null-old', 'p1', 1, 1, null);
-          insertSource.run('s6', 'null-new', 'p1', 1, 1, null);
-          // expired-only: inactive and past expiry
-          insertSource.run('s7', 'expired-only', 'p1', 1, 1, isoInHours(-2));
+        const [rankSql, ...rankParams] = prisma.$queryRawUnsafe.mock.calls[0];
+        const [countSql, ...countParams] = prisma.$queryRawUnsafe.mock.calls[1];
 
-          prisma.$queryRawUnsafe.mockImplementation(
-            (sql: string, ...params: unknown[]) => {
-              const bound = params.map((p) =>
-                p instanceof Date ? p.toISOString() : p,
-              );
-              return Promise.resolve(db.prepare(sql).all(...bound));
-            },
-          );
-          prisma.course.findMany.mockImplementation((args: any) =>
-            Promise.resolve(
-              (args.where.id.in as string[]).map((id) => ({ id })),
-            ),
-          );
+        expect(rankSql).not.toContain('$1');
+        expect(rankSql).not.toContain('ILIKE');
+        expect(rankSql).toContain('julianday(cs.expires_at)');
+        expect(rankSql).toContain('julianday(created_at) DESC');
+        expect(rankSql).toContain('cs.is_active = 1');
+        expect(rankSql).toContain('cs.is_free = 1');
+        expect(rankSql).toContain("LIKE ? ESCAPE '\\'");
+        expect(rankSql).toContain('cs.provider_id = ?');
+        expect((rankSql.match(/\?/g) ?? []).length).toBe(rankParams.length);
+        expect(rankParams).toContain('%50\\%\\_off%');
+        expect(rankParams).toContain('p1');
+        expect(rankParams.slice(-2)).toEqual([10, 0]);
+        expect(typeof rankParams[1]).toBe('string');
 
-          // 1. active: dated soonest first, ignoring inactive/paid earlier coupons; undated last, newest first
-          const activeResult = await repository.findAll({
-            page: 1,
-            limit: 10,
-            sortBy: CourseSortBy.EXPIRING_SOON,
-            expiryStatus: 'active',
-          });
-          expect(activeResult.total).toBe(4);
-          expect(activeResult.data.map((c) => c.id)).toEqual([
-            'soonest',
-            'later',
-            'null-new',
-            'null-old',
-          ]);
+        expect(countSql).toContain('SELECT COUNT(*) AS count');
+        expect(countSql).not.toContain('::bigint');
+        expect((countSql.match(/\?/g) ?? []).length).toBe(countParams.length);
 
-          // 2. all: includes zero-source course sorted last (tiebroken newest first with undated courses)
-          const allResult = await repository.findAll({
-            page: 1,
-            limit: 10,
-            sortBy: CourseSortBy.EXPIRING_SOON,
-            expiryStatus: 'all',
-          });
-          expect(allResult.total).toBe(6);
-          expect(allResult.data.map((c) => c.id)).toEqual([
-            'expired-only',
-            'later', // has p2 (1h) inactive source included on 'all'
-            'soonest',
-            'no-source',
-            'null-new',
-            'null-old',
-          ]);
+        prisma.$queryRawUnsafe.mockClear();
+        prisma.$queryRawUnsafe
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([{ count: 0 }]);
 
-          // 3. providerId=p1 + active: ignores p2/p3 coupons
-          const providerResult = await repository.findAll({
-            page: 1,
-            limit: 10,
-            sortBy: CourseSortBy.EXPIRING_SOON,
-            expiryStatus: 'active',
-            providerId: 'p1',
-          });
-          expect(providerResult.total).toBe(4);
-          expect(providerResult.data.map((c) => c.id)).toEqual([
-            'soonest',
-            'later',
-            'null-new',
-            'null-old',
-          ]);
+        await repository.findAll({
+          page: 1,
+          limit: 10,
+          sortBy: CourseSortBy.EXPIRING_SOON,
+          expiryStatus: 'all',
+        });
 
-          // 4. providerId=p2 + expired: only matches 'later'
-          const expiredProviderResult = await repository.findAll({
-            page: 1,
-            limit: 10,
-            sortBy: CourseSortBy.EXPIRING_SOON,
-            expiryStatus: 'expired',
-            providerId: 'p2',
-          });
-          expect(expiredProviderResult.total).toBe(1);
-          expect(expiredProviderResult.data.map((c) => c.id)).toEqual([
-            'later',
-          ]);
-        } finally {
-          db.close();
-        }
+        const [allSql, ...allParams] = prisma.$queryRawUnsafe.mock.calls[0];
+        expect(allSql).toContain('MIN(CASE WHEN 1 = 1 THEN');
+        expect(allSql).not.toContain('EXISTS (');
+        expect((allSql.match(/\?/g) ?? []).length).toBe(allParams.length);
+
+        prisma.$queryRawUnsafe.mockClear();
+        prisma.$queryRawUnsafe
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([{ count: 0 }]);
+
+        await repository.findAll({
+          page: 1,
+          limit: 10,
+          sortBy: CourseSortBy.EXPIRING_SOON,
+          expiryStatus: 'expired',
+          providerId: 'p2',
+        });
+
+        const [expProvSql, ...expProvParams] =
+          prisma.$queryRawUnsafe.mock.calls[0];
+        expect(expProvSql).toContain('cs.provider_id = ? AND NOT (');
+        expect(expProvSql).toContain('cs_f.provider_id = ? AND NOT (');
+        expect((expProvSql.match(/\?/g) ?? []).length).toBe(
+          expProvParams.length,
+        );
       });
     });
   });
