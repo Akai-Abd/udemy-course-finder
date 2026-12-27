@@ -45,35 +45,38 @@ export class ProvidersService {
     providerId?: string,
   ): Promise<{ message: string; jobId: string }> {
     const provider = providerId ? await this.findById(providerId) : null;
-    const jobId = await this.jobsService.enqueueScrapeJob(providerId);
+    const jobId = await this.jobsService.enqueueScrapeJob(providerId, {
+      deferLocalStart: true,
+    });
     const now = new Date();
 
     if (providerId && provider) {
-      await this.providersRepository.update(providerId, {
-        lastStatus: 'RUNNING',
-        lastRunAt: now,
-      });
-
-      await this.providersRepository.createLog({
-        provider: { connect: { id: providerId } },
-        jobId,
-        status: 'RUNNING',
-        message: `Scraping ${provider.name} in background...`,
-        coursesFound: 0,
-        coursesAccepted: 0,
-        coursesRejected: 0,
-        startedAt: now,
-      });
+      await Promise.all([
+        this.providersRepository.update(providerId, {
+          lastStatus: 'RUNNING',
+          lastRunAt: now,
+        }),
+        this.providersRepository.createLog({
+          provider: { connect: { id: providerId } },
+          jobId,
+          status: 'RUNNING',
+          message: `Scraping ${provider.name} in background...`,
+          coursesFound: 0,
+          coursesAccepted: 0,
+          coursesRejected: 0,
+          startedAt: now,
+        }),
+      ]);
     } else {
       const allProviders = await this.findAll();
-      for (const p of allProviders) {
-        if (p.isEnabled) {
-          await this.providersRepository.update(p.id, {
+      const enabledProviders = allProviders.filter((p) => p.isEnabled);
+      await Promise.all(
+        enabledProviders.flatMap((p) => [
+          this.providersRepository.update(p.id, {
             lastStatus: 'RUNNING',
             lastRunAt: now,
-          });
-
-          await this.providersRepository.createLog({
+          }),
+          this.providersRepository.createLog({
             provider: { connect: { id: p.id } },
             jobId,
             status: 'RUNNING',
@@ -82,9 +85,13 @@ export class ProvidersService {
             coursesAccepted: 0,
             coursesRejected: 0,
             startedAt: now,
-          });
-        }
-      }
+          }),
+        ]),
+      );
+    }
+
+    if (jobId.startsWith('standalone-')) {
+      this.jobsService.startLocalScrape(providerId, jobId);
     }
 
     const target = providerId ? `provider ${providerId}` : 'all providers';
@@ -131,24 +138,31 @@ export class ProvidersService {
     providerId: string,
   ): Promise<{ message: string; jobId: string }> {
     const provider = await this.findById(providerId);
-    const jobId = await this.jobsService.enqueueScrapeJob(providerId);
+    const jobId = await this.jobsService.enqueueScrapeJob(providerId, {
+      deferLocalStart: true,
+    });
     const now = new Date();
 
-    await this.providersRepository.update(providerId, {
-      lastStatus: 'RUNNING',
-      lastRunAt: now,
-    });
+    await Promise.all([
+      this.providersRepository.update(providerId, {
+        lastStatus: 'RUNNING',
+        lastRunAt: now,
+      }),
+      this.providersRepository.createLog({
+        provider: { connect: { id: providerId } },
+        jobId,
+        status: 'RUNNING',
+        message: `Retrying scrape for ${provider.name}...`,
+        coursesFound: 0,
+        coursesAccepted: 0,
+        coursesRejected: 0,
+        startedAt: now,
+      }),
+    ]);
 
-    await this.providersRepository.createLog({
-      provider: { connect: { id: providerId } },
-      jobId,
-      status: 'RUNNING',
-      message: `Retrying scrape for ${provider.name}...`,
-      coursesFound: 0,
-      coursesAccepted: 0,
-      coursesRejected: 0,
-      startedAt: now,
-    });
+    if (jobId.startsWith('standalone-')) {
+      this.jobsService.startLocalScrape(providerId, jobId);
+    }
 
     return { message: `Retry initiated for ${provider.name}`, jobId };
   }

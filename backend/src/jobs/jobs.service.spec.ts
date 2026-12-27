@@ -243,10 +243,70 @@ describe('JobsService', () => {
           finishedAt: expect.any(Date),
         }),
       });
+      expect(childProcess.spawnSync).toHaveBeenCalledWith(
+        'python3',
+        ['-c', 'import bs4, requests, langdetect'],
+        expect.objectContaining({ stdio: 'ignore', timeout: 5000 }),
+      );
       expect(mockPrisma.provider.updateMany).toHaveBeenCalledWith({
         where: { id: 'prov-1', lastStatus: 'RUNNING' },
         data: { lastStatus: 'FAILED' },
       });
+    });
+
+    it('should require psycopg2 in the Python dependency check on PostgreSQL', async () => {
+      const prevUrl = process.env.DATABASE_URL;
+      process.env.DATABASE_URL = 'postgresql://user:pass@localhost:5432/app';
+      mockConfig.get.mockImplementation((key: string, fallback?: unknown) =>
+        key === 'ENABLE_REDIS' ? 'false' : fallback,
+      );
+      (fs.existsSync as jest.Mock).mockReturnValue(true);
+      (childProcess.spawnSync as jest.Mock).mockReturnValue({
+        error: undefined,
+        status: 1,
+      });
+
+      try {
+        await expect(service.enqueueScrapeJob()).rejects.toThrow(
+          ServiceUnavailableException,
+        );
+        expect(childProcess.spawnSync).toHaveBeenCalledWith(
+          'python3',
+          ['-c', 'import bs4, requests, langdetect, psycopg2'],
+          expect.objectContaining({ stdio: 'ignore', timeout: 5000 }),
+        );
+        expect(childProcess.execFile).not.toHaveBeenCalled();
+      } finally {
+        if (prevUrl === undefined) {
+          delete process.env.DATABASE_URL;
+        } else {
+          process.env.DATABASE_URL = prevUrl;
+        }
+      }
+    });
+
+    it('should defer local subprocess launch when deferLocalStart is true until startLocalScrape is called', async () => {
+      mockConfig.get.mockImplementation((key: string, fallback?: unknown) =>
+        key === 'ENABLE_REDIS' ? 'false' : fallback,
+      );
+      (fs.existsSync as jest.Mock).mockReturnValue(true);
+      (childProcess.spawnSync as jest.Mock).mockReturnValue({
+        error: undefined,
+        status: 0,
+      });
+      (childProcess.execFile as unknown as jest.Mock).mockImplementation(
+        () => undefined,
+      );
+
+      const jobId = await service.enqueueScrapeJob(undefined, {
+        deferLocalStart: true,
+      });
+
+      expect(jobId).toMatch(/^standalone-/);
+      expect(childProcess.execFile).not.toHaveBeenCalled();
+
+      service.startLocalScrape(undefined, jobId);
+      expect(childProcess.execFile).toHaveBeenCalledTimes(1);
     });
 
     it('should throw 503 instead of returning a fake job id when local scraper is already running', async () => {

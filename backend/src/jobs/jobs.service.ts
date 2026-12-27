@@ -42,10 +42,20 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
+  private isSqlite(): boolean {
+    const envDbUrl = process.env.DATABASE_URL;
+    return (
+      !envDbUrl || envDbUrl.startsWith('file:') || envDbUrl.endsWith('.db')
+    );
+  }
+
   private isPythonAvailable(pythonBin: string): boolean {
-    const result = spawnSync(pythonBin, ['--version'], {
+    const checkImports = this.isSqlite()
+      ? 'import bs4, requests, langdetect'
+      : 'import bs4, requests, langdetect, psycopg2';
+    const result = spawnSync(pythonBin, ['-c', checkImports], {
       stdio: 'ignore',
-      timeout: 3000,
+      timeout: 5000,
     });
     return !result.error && result.status === 0;
   }
@@ -112,8 +122,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       ].find((p) => fs.existsSync(p)) || path.resolve(process.cwd(), 'dev.db');
 
     const envDbUrl = process.env.DATABASE_URL;
-    const isSqlite =
-      !envDbUrl || envDbUrl.startsWith('file:') || envDbUrl.endsWith('.db');
+    const isSqlite = this.isSqlite();
     const dbTarget = isSqlite ? dbPath : envDbUrl;
 
     const args = providerId
@@ -191,38 +200,64 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private enqueueStandaloneScrape(
-    providerId: string | undefined,
-    reason: string,
-  ): string {
+  private assertLocalScraperReady(reason: string): void {
     if (this.isScraperRunning) {
       throw new ServiceUnavailableException(
         'A local scraper run is already in progress. Please wait for it to finish.',
       );
     }
 
-    const jobId = `standalone-${randomUUID()}`;
-    const started = this.triggerPythonScraper(providerId, jobId);
-    if (!started) {
+    const scraperPath = this.resolveScraperPath();
+    const pythonBin = process.env.SCRAPER_PYTHON_BIN || 'python3';
+    if (!scraperPath || !this.isPythonAvailable(pythonBin)) {
       throw new ServiceUnavailableException(
-        `Scrape job cannot start: ${reason} and the local Python scraper is unavailable on this server.`,
+        `Scrape job cannot start: ${reason} and the local Python scraper (or its dependencies) is unavailable on this server.`,
       );
     }
+  }
 
+  private enqueueStandaloneScrape(
+    providerId: string | undefined,
+    reason: string,
+    deferLocalStart = false,
+  ): string {
+    this.assertLocalScraperReady(reason);
+    const jobId = `standalone-${randomUUID()}`;
+    if (!deferLocalStart) {
+      this.startLocalScrape(providerId, jobId);
+    }
     return jobId;
+  }
+
+  public startLocalScrape(providerId: string | undefined, jobId: string): void {
+    const started = this.triggerPythonScraper(providerId, jobId);
+    if (!started) {
+      void this.markStandaloneScrapeFailed(
+        providerId,
+        jobId,
+        'Local Python scraper could not be started',
+      );
+    }
   }
 
   /**
    * Enqueue a scrape job for one or all providers.
    */
-  async enqueueScrapeJob(providerId?: string): Promise<string> {
+  async enqueueScrapeJob(
+    providerId?: string,
+    options?: { deferLocalStart?: boolean },
+  ): Promise<string> {
     const jobName = providerId ? 'scrape-single' : 'scrape-all';
     const data = providerId ? { providerId } : {};
     const isRedisDisabled =
       this.configService.get<string>('ENABLE_REDIS') === 'false';
 
     if (isRedisDisabled) {
-      return this.enqueueStandaloneScrape(providerId, 'Redis is disabled');
+      return this.enqueueStandaloneScrape(
+        providerId,
+        'Redis is disabled',
+        options?.deferLocalStart,
+      );
     }
 
     try {
@@ -239,7 +274,11 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       return (job.id as string) ?? 'local-job-id';
     } catch (error) {
       this.logger.warn(`Failed to enqueue job (Redis offline): ${error}`);
-      return this.enqueueStandaloneScrape(providerId, 'Redis is offline');
+      return this.enqueueStandaloneScrape(
+        providerId,
+        'Redis is offline',
+        options?.deferLocalStart,
+      );
     }
   }
 

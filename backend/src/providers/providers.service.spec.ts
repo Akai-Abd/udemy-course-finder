@@ -48,6 +48,7 @@ describe('ProvidersService', () => {
     jobsService = {
       enqueueScrapeJob: jest.fn().mockResolvedValue('job-1'),
       enqueueTestJob: jest.fn().mockResolvedValue('test-job-1'),
+      startLocalScrape: jest.fn(),
       retryJob: jest.fn(),
       triggerPythonScraper: jest.fn(),
     };
@@ -111,7 +112,9 @@ describe('ProvidersService', () => {
       const result = await service.triggerScrape('prov-1');
 
       expect(result.jobId).toBe('job-1');
-      expect(jobsService.enqueueScrapeJob).toHaveBeenCalledWith('prov-1');
+      expect(jobsService.enqueueScrapeJob).toHaveBeenCalledWith('prov-1', {
+        deferLocalStart: true,
+      });
       expect(jobsService.triggerPythonScraper).not.toHaveBeenCalled();
     });
 
@@ -119,7 +122,42 @@ describe('ProvidersService', () => {
       const result = await service.triggerScrape();
 
       expect(result.jobId).toBe('job-1');
-      expect(jobsService.enqueueScrapeJob).toHaveBeenCalledWith(undefined);
+      expect(jobsService.enqueueScrapeJob).toHaveBeenCalledWith(undefined, {
+        deferLocalStart: true,
+      });
+    });
+
+    it('should persist all RUNNING provider and log rows before calling startLocalScrape', async () => {
+      const secondProvider = { ...mockProvider, id: 'prov-2', name: 'DiscUdemy' };
+      repository.findAll!.mockResolvedValue([mockProvider, secondProvider] as any);
+      const events: string[] = [];
+
+      repository.update!.mockImplementation(async (id: string) => {
+        events.push(`update:${id}`);
+        return mockProvider as any;
+      });
+      repository.createLog!.mockImplementation(async (data: any) => {
+        events.push(`log:${data.provider?.connect?.id}`);
+        return { id: 'log-1' } as any;
+      });
+      jobsService.enqueueScrapeJob!.mockResolvedValue('standalone-123');
+      jobsService.startLocalScrape!.mockImplementation(() => {
+        events.push('startLocalScrape');
+      });
+
+      const result = await service.triggerScrape();
+
+      expect(result.jobId).toBe('standalone-123');
+      expect(events[events.length - 1]).toBe('startLocalScrape');
+      expect(events).toEqual(
+        expect.arrayContaining([
+          'update:prov-1',
+          'update:prov-2',
+          'log:prov-1',
+          'log:prov-2',
+          'startLocalScrape',
+        ]),
+      );
     });
 
     it('should fail with 503 without marking providers RUNNING when enqueueScrapeJob throws', async () => {
@@ -164,7 +202,9 @@ describe('ProvidersService', () => {
 
       expect(result.message).toBe('Retry initiated for Real Discount');
       expect(result.jobId).toBe('job-1');
-      expect(jobsService.enqueueScrapeJob).toHaveBeenCalledWith('prov-1');
+      expect(jobsService.enqueueScrapeJob).toHaveBeenCalledWith('prov-1', {
+        deferLocalStart: true,
+      });
       expect(repository.update).toHaveBeenCalledWith('prov-1', {
         lastStatus: 'RUNNING',
         lastRunAt: expect.any(Date),
