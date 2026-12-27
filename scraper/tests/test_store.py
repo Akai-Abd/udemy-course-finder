@@ -221,3 +221,137 @@ class TestSqliteAndProxyFixes:
 
         assert _redact_proxy("http://alice:secret@proxy.example.com:8080") == "http://proxy.example.com:8080"
         assert _redact_proxy(None) == "direct"
+
+    def test_store_courses_preserves_real_thumbnail_against_placeholder_on_sqlite(self, tmp_path):
+        from src.db import Database
+        from src.pipeline.store import store_courses
+
+        db_file = tmp_path / "thumb.db"
+        db = Database(f"file:{db_file}")
+        db.connect()
+        db.execute("CREATE TABLE providers (id TEXT PRIMARY KEY, name TEXT UNIQUE)")
+        db.execute("CREATE TABLE categories (id TEXT PRIMARY KEY, slug TEXT UNIQUE)")
+        db.execute(
+            """
+            CREATE TABLE courses (
+                id TEXT PRIMARY KEY,
+                title TEXT,
+                description TEXT,
+                udemy_url TEXT,
+                udemy_course_id TEXT UNIQUE,
+                category_id TEXT,
+                language TEXT,
+                thumbnail_url TEXT,
+                rating REAL,
+                instructor TEXT,
+                price_original REAL,
+                created_at TEXT,
+                updated_at TEXT
+            )
+            """
+        )
+        db.execute(
+            """
+            CREATE TABLE coupon_sources (
+                id TEXT PRIMARY KEY,
+                course_id TEXT,
+                provider_id TEXT,
+                coupon_url TEXT,
+                is_free INTEGER,
+                expires_at TEXT,
+                first_seen_at TEXT,
+                last_verified_at TEXT,
+                is_active INTEGER,
+                created_at TEXT,
+                updated_at TEXT,
+                UNIQUE(course_id, provider_id)
+            )
+            """
+        )
+        db.execute("INSERT INTO providers (id, name) VALUES (%s, %s)", ("prov-1", "TestProv"))
+
+        real_thumb = "https://img-c.udemycdn.com/course/480x270/123.jpg"
+        placeholder_thumb = "https://couponami.com/wp-content/uploads/placeholder.jpg"
+
+        course1 = ScrapedCourse(
+            title="Python Course",
+            udemy_url="https://www.udemy.com/course/python-test/",
+            coupon_url="https://www.udemy.com/course/python-test/?couponCode=FREE",
+            udemy_course_id="python-test",
+            thumbnail_url=real_thumb,
+        )
+        store_courses(db, [course1], "TestProv")
+
+        course2 = ScrapedCourse(
+            title="Python Course",
+            udemy_url="https://www.udemy.com/course/python-test/",
+            coupon_url="https://www.udemy.com/course/python-test/?couponCode=FREE2",
+            udemy_course_id="python-test",
+            thumbnail_url=placeholder_thumb,
+        )
+        store_courses(db, [course2], "TestProv")
+
+        row = db.execute_one(
+            "SELECT thumbnail_url FROM courses WHERE udemy_course_id = %s",
+            ("python-test",),
+        )
+        assert row is not None
+        assert row["thumbnail_url"] == real_thumb
+
+    def test_notify_new_courses_digest_sends_single_alert_per_user(self):
+        from src.pipeline.store import notify_new_courses_digest
+
+        fake_db = MagicMock()
+        fake_db.execute.return_value = [{"id": "u1"}, {"id": "u2"}]
+
+        created = notify_new_courses_digest(
+            fake_db, {"Real Discount": 4, "Courson": 2, "EmptyProv": 0}
+        )
+
+        assert created == 2
+        # 1 SELECT users + 2 INSERT notifications (one per user, not per provider)
+        assert fake_db.execute.call_count == 3
+        first_insert_params = fake_db.execute.call_args_list[1][0][1]
+        assert "6 new free course(s)" in first_insert_params[2]
+        assert "Real Discount: 4" in first_insert_params[2]
+        assert "Courson: 2" in first_insert_params[2]
+
+    def test_create_expiring_soon_notifications_deduplicates_on_sqlite(self, tmp_path):
+        import json
+        from datetime import datetime, timedelta, timezone
+        from src.db import Database
+        from src.pipeline.store import create_expiring_soon_notifications
+
+        db_file = tmp_path / "expiring.db"
+        db = Database(f"file:{db_file}")
+        db.connect()
+        db.execute("CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT)")
+        db.execute(
+            "CREATE TABLE notification_preferences (id TEXT PRIMARY KEY, user_id TEXT UNIQUE, on_new_courses INTEGER, on_expiring_soon INTEGER)"
+        )
+        db.execute("CREATE TABLE courses (id TEXT PRIMARY KEY, title TEXT)")
+        db.execute(
+            "CREATE TABLE coupon_sources (id TEXT PRIMARY KEY, course_id TEXT, is_active INTEGER, is_free INTEGER, expires_at TEXT)"
+        )
+        db.execute("CREATE TABLE favorites (id TEXT PRIMARY KEY, user_id TEXT, course_id TEXT)")
+        db.execute(
+            "CREATE TABLE notifications (id TEXT PRIMARY KEY, user_id TEXT, type TEXT, title TEXT, message TEXT, metadata TEXT, is_read INTEGER, created_at TEXT)"
+        )
+
+        soon = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
+        db.execute("INSERT INTO users (id, email) VALUES (%s, %s)", ("u1", "a@b.com"))
+        db.execute("INSERT INTO courses (id, title) VALUES (%s, %s)", ("c1", "AWS Bootcamp"))
+        db.execute(
+            "INSERT INTO coupon_sources (id, course_id, is_active, is_free, expires_at) VALUES (%s, %s, 1, 1, %s)",
+            ("cs1", "c1", soon),
+        )
+        db.execute("INSERT INTO favorites (id, user_id, course_id) VALUES (%s, %s, %s)", ("f1", "u1", "c1"))
+
+        first = create_expiring_soon_notifications(db, hours_threshold=6)
+        second = create_expiring_soon_notifications(db, hours_threshold=6)
+
+        assert first == 1
+        assert second == 0
+        rows = db.execute("SELECT metadata FROM notifications WHERE user_id = %s", ("u1",))
+        assert len(rows) == 1
+        assert json.loads(rows[0]["metadata"])["courseId"] == "c1"

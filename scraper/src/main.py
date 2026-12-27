@@ -25,6 +25,8 @@ from src.pipeline.store import (
     count_new_courses,
     create_log_entry,
     update_provider_status,
+    notify_new_courses_digest,
+    create_expiring_soon_notifications,
 )
 from src.pipeline.expiry_validator import validate_active_courses
 from src.utils.logging import setup_logging, get_logger
@@ -153,14 +155,18 @@ class ScraperEngine:
             return []
 
     def _scrape_all(self, job_id: str) -> dict:
-        """Scrape all enabled providers."""
+        """Scrape all enabled providers and send one digest notification."""
         enabled = self._get_enabled_providers()
         logger.info(f"Starting scrape-all: {len(enabled)} enabled providers")
 
         results = []
+        new_by_provider: dict[str, int] = {}
         for provider_name in enabled:
-            result = self._scrape_provider(provider_name, job_id)
+            result = self._scrape_provider(provider_name, job_id, notify=False)
             results.append(result)
+            new_by_provider[provider_name] = result.get("new_courses", 0)
+
+        notify_new_courses_digest(self.db, new_by_provider)
 
         total_accepted = sum(r.get("courses_accepted", 0) for r in results)
         total_found = sum(r.get("courses_found", 0) for r in results)
@@ -172,7 +178,9 @@ class ScraperEngine:
             "total_accepted": total_accepted,
         }
 
-    def _scrape_provider(self, provider_name: str, job_id: str = "") -> dict:
+    def _scrape_provider(
+        self, provider_name: str, job_id: str = "", notify: bool = True
+    ) -> dict:
         """
         Run the full scraping pipeline for a single provider.
 
@@ -257,7 +265,12 @@ class ScraperEngine:
 
         # Write log entry and update status
         try:
-            create_log_entry(self.db, result, new_courses_count=new_count if result.status == "SUCCESS" else 0)
+            create_log_entry(
+                self.db,
+                result,
+                new_courses_count=new_count if result.status == "SUCCESS" else 0,
+                notify=notify,
+            )
             update_provider_status(self.db, provider_name, result.status)
         except Exception as e:
             logger.error(f"Failed to write result for {provider_name}: {e}")
@@ -268,7 +281,9 @@ class ScraperEngine:
             f"({result.duration_seconds:.1f}s)"
         )
 
-        return self._result_to_dict(result)
+        payload = self._result_to_dict(result)
+        payload["new_courses"] = new_count if result.status == "SUCCESS" else 0
+        return payload
 
     def _test_provider(self, provider_name: str) -> dict:
         """Test connectivity for a single provider."""
@@ -304,11 +319,13 @@ class ScraperEngine:
             proxies=proxies,
         )
         try:
-            return validate_active_courses(
+            summary = validate_active_courses(
                 db=self.db,
                 http=http_client,
                 batch_size=self.config.validate_batch_size,
             )
+            create_expiring_soon_notifications(self.db, hours_threshold=6)
+            return summary
         finally:
             http_client.close()
 
