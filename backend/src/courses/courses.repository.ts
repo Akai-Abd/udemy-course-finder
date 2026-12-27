@@ -110,26 +110,32 @@ export class CoursesRepository {
 
     const activeFilter = getActiveFilter();
     const langFilter = this.buildLanguageFilter(language);
+    const isSqlite = (process.env.DATABASE_URL || 'file:./dev.db').startsWith(
+      'file:',
+    );
+    const containsFilter = query
+      ? isSqlite
+        ? { contains: query }
+        : { contains: query, mode: 'insensitive' as const }
+      : undefined;
 
-    const timeFilter =
-      timeRange === 'today'
-        ? {
-            gte: new Date(new Date().setHours(0, 0, 0, 0)),
-          }
-        : timeRange === '24h'
-          ? {
-              gte: new Date(Date.now() - 24 * 60 * 60 * 1000),
-            }
-          : undefined;
+    let timeFilter: { gte: Date } | undefined;
+    if (timeRange === 'today') {
+      const startOfUtcDay = new Date();
+      startOfUtcDay.setUTCHours(0, 0, 0, 0);
+      timeFilter = { gte: startOfUtcDay };
+    } else if (timeRange === '24h') {
+      timeFilter = { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) };
+    }
 
     const where: Prisma.CourseWhereInput = {
       ...(langFilter && { language: langFilter }),
       ...(timeFilter && { createdAt: timeFilter }),
-      ...(query && {
+      ...(containsFilter && {
         OR: [
-          { title: { contains: query } },
-          { description: { contains: query } },
-          { instructor: { contains: query } },
+          { title: containsFilter },
+          { description: containsFilter },
+          { instructor: containsFilter },
         ],
       }),
       ...(categoryId && { categoryId }),

@@ -38,9 +38,7 @@ export class EmbeddingsScheduler implements OnModuleInit, OnModuleDestroy {
   }
 
   async processMissingEmbeddings() {
-    const dbUrl = process.env.DATABASE_URL || 'file:./dev.db';
-    if (dbUrl.startsWith('file:') || dbUrl.includes('.db')) {
-      // In SQLite mode, pgvector (course_embeddings) is not used.
+    if (!this.embeddingsService.isEnabled()) {
       return;
     }
 

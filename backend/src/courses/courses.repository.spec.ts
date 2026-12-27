@@ -138,6 +138,78 @@ describe('CoursesRepository', () => {
       const calledWith = prisma.course.findMany.mock.calls[0][0];
       expect(calledWith.where.OR).toBeUndefined();
     });
+
+    it('should use case-insensitive matching on PostgreSQL', async () => {
+      const prevUrl = process.env.DATABASE_URL;
+      process.env.DATABASE_URL = 'postgresql://user:pass@localhost:5432/app';
+      try {
+        prisma.course.findMany.mockResolvedValue([]);
+        prisma.course.count.mockResolvedValue(0);
+
+        await repository.search({ query: 'Python', page: 1, limit: 20 });
+
+        expect(prisma.course.findMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({
+              OR: [
+                { title: { contains: 'Python', mode: 'insensitive' } },
+                { description: { contains: 'Python', mode: 'insensitive' } },
+                { instructor: { contains: 'Python', mode: 'insensitive' } },
+              ],
+            }),
+          }),
+        );
+      } finally {
+        if (prevUrl === undefined) {
+          delete process.env.DATABASE_URL;
+        } else {
+          process.env.DATABASE_URL = prevUrl;
+        }
+      }
+    });
+
+    it('should omit mode insensitive on SQLite', async () => {
+      const prevUrl = process.env.DATABASE_URL;
+      process.env.DATABASE_URL = 'file:./dev.db';
+      try {
+        prisma.course.findMany.mockResolvedValue([]);
+        prisma.course.count.mockResolvedValue(0);
+
+        await repository.search({ query: 'Python', page: 1, limit: 20 });
+
+        expect(prisma.course.findMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({
+              OR: [
+                { title: { contains: 'Python' } },
+                { description: { contains: 'Python' } },
+                { instructor: { contains: 'Python' } },
+              ],
+            }),
+          }),
+        );
+      } finally {
+        if (prevUrl === undefined) {
+          delete process.env.DATABASE_URL;
+        } else {
+          process.env.DATABASE_URL = prevUrl;
+        }
+      }
+    });
+
+    it('should use UTC start of day for timeRange=today', async () => {
+      prisma.course.findMany.mockResolvedValue([]);
+      prisma.course.count.mockResolvedValue(0);
+
+      await repository.findAll({ page: 1, limit: 20, timeRange: 'today' });
+
+      const calledWith = prisma.course.findMany.mock.calls[0][0];
+      const gte: Date = calledWith.where.createdAt.gte;
+      expect(gte.getUTCHours()).toBe(0);
+      expect(gte.getUTCMinutes()).toBe(0);
+      expect(gte.getUTCSeconds()).toBe(0);
+      expect(gte.getUTCMilliseconds()).toBe(0);
+    });
   });
 
   describe('countActive', () => {

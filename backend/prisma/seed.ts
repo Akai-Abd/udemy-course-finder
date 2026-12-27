@@ -58,22 +58,19 @@ async function main() {
 
   for (let i = 0; i < providers.length; i++) {
     const p = providers[i];
-    const lastRun = new Date(Date.now() - (i + 1) * 15 * 60 * 1000); // 15 mins apart
 
     await prisma.provider.upsert({
       where: { name: p.name },
       update: {
         baseUrl: p.baseUrl,
-        lastStatus: ProviderStatus.SUCCESS,
-        lastRunAt: lastRun,
       },
       create: {
         name: p.name,
         baseUrl: p.baseUrl,
         isEnabled: true,
         timeoutMs: 30000,
-        lastStatus: ProviderStatus.SUCCESS,
-        lastRunAt: lastRun,
+        lastStatus: ProviderStatus.IDLE,
+        lastRunAt: null,
       },
     });
   }

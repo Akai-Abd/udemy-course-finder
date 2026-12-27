@@ -189,12 +189,58 @@ describe('CoursesService', () => {
 
       expect(result.total).toBe(1);
       expect(result.data).toHaveLength(1);
-      expect(prisma.$queryRawUnsafe).toHaveBeenNthCalledWith(
-        2,
-        expect.not.stringContaining('$1'),
-      );
-      const countCallArgs = prisma.$queryRawUnsafe.mock.calls[1];
-      expect(countCallArgs).toHaveLength(1);
+      const similarityCall = prisma.$queryRawUnsafe.mock.calls[0];
+      const countCall = prisma.$queryRawUnsafe.mock.calls[1];
+      expect(similarityCall[0]).toContain('c.language =');
+      expect(similarityCall[0]).toContain('cs.is_active = true');
+      expect(countCall[0]).toContain('c.language =');
+      expect(countCall[0]).not.toContain('<=>');
+      // Count call has only filter params (no vector param)
+      expect(countCall.slice(1)).not.toContain('[0.1,0.2,0.3]');
+    });
+
+    it('should forward category, provider, language, expiryStatus, and timeRange filters to SQL', async () => {
+      prisma.$queryRawUnsafe = jest
+        .fn()
+        .mockResolvedValueOnce([{ course_id: 'c1', similarity: 0.88 }])
+        .mockResolvedValueOnce([{ count: BigInt(1) }]);
+      prisma.course.findMany = jest.fn().mockResolvedValue([
+        { id: 'c1', title: 'Filtered Course', couponSources: [] },
+      ]);
+
+      await service.semanticSearch({
+        query: 'docker',
+        page: 2,
+        limit: 5,
+        categoryId: 'cat-1',
+        providerId: 'prov-1',
+        language: 'Non-English',
+        expiryStatus: 'expired',
+        timeRange: '24h',
+      });
+
+      const [simSql, ...simParams] = prisma.$queryRawUnsafe.mock.calls[0];
+      const [cntSql, ...cntParams] = prisma.$queryRawUnsafe.mock.calls[1];
+
+      expect(simSql).toContain('c.category_id =');
+      expect(simSql).toContain('cs.provider_id =');
+      expect(simSql).toContain('c.language !=');
+      expect(simSql).toContain('AND NOT (');
+      expect(simSql).toContain('c.created_at >=');
+      expect(simParams).toContain('cat-1');
+      expect(simParams).toContain('prov-1');
+      expect(simParams).toContain('English');
+      // LIMIT 5 OFFSET 5
+      expect(simParams.slice(-2)).toEqual([5, 5]);
+
+      expect(cntSql).toContain('c.category_id =');
+      expect(cntSql).toContain('cs.provider_id =');
+      expect(cntSql).toContain('c.language !=');
+      expect(cntSql).toContain('AND NOT (');
+      expect(cntSql).toContain('c.created_at >=');
+      expect(cntParams).toContain('cat-1');
+      expect(cntParams).toContain('prov-1');
+      expect(cntParams).toContain('English');
     });
   });
 

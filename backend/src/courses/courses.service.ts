@@ -268,14 +268,22 @@ export class CoursesService {
       const queryEmbedding = await this.embeddingsService.generate(searchText);
       const vectorSql = `[${queryEmbedding.join(',')}]`;
 
+      const { whereSql, params: filterParams } =
+        this.buildSemanticFilterSql(dto);
+      const vectorParamIdx = filterParams.length + 1;
+      const limitParamIdx = filterParams.length + 2;
+      const offsetParamIdx = filterParams.length + 3;
+
       // Get total matching count and paginated results in parallel
       const [similarityRows, totalResult] = await Promise.all([
         this.prisma.$queryRawUnsafe<any[]>(
-          `SELECT ce.course_id, 1 - (ce.embedding <=> $1::vector) as similarity
+          `SELECT ce.course_id, 1 - (ce.embedding <=> $${vectorParamIdx}::vector) as similarity
            FROM course_embeddings ce
            JOIN courses c ON c.id = ce.course_id
-           ORDER BY ce.embedding <=> $1::vector ASC
-           LIMIT $2 OFFSET $3`,
+           ${whereSql}
+           ORDER BY ce.embedding <=> $${vectorParamIdx}::vector ASC
+           LIMIT $${limitParamIdx} OFFSET $${offsetParamIdx}`,
+          ...filterParams,
           vectorSql,
           limit,
           skip,
@@ -283,7 +291,9 @@ export class CoursesService {
         this.prisma.$queryRawUnsafe<[{ count: bigint }]>(
           `SELECT COUNT(*)::bigint as count
            FROM course_embeddings ce
-           JOIN courses c ON c.id = ce.course_id`,
+           JOIN courses c ON c.id = ce.course_id
+           ${whereSql}`,
+          ...filterParams,
         ),
       ]);
 
@@ -342,6 +352,73 @@ export class CoursesService {
       );
       return this.search(dto);
     }
+  }
+
+  private buildSemanticFilterSql(dto: SearchCoursesDto): {
+    whereSql: string;
+    params: unknown[];
+  } {
+    const conditions: string[] = [];
+    const params: unknown[] = [];
+
+    const addParam = (value: unknown): string => {
+      params.push(value);
+      return `$${params.length}`;
+    };
+
+    if (dto.language === 'Non-English') {
+      conditions.push(`c.language != ${addParam('English')}`);
+    } else if (dto.language !== 'all') {
+      conditions.push(`c.language = ${addParam(dto.language || 'English')}`);
+    }
+
+    if (dto.categoryId) {
+      conditions.push(`c.category_id = ${addParam(dto.categoryId)}`);
+    }
+
+    if (dto.timeRange === 'today') {
+      const startOfUtcDay = new Date();
+      startOfUtcDay.setUTCHours(0, 0, 0, 0);
+      conditions.push(`c.created_at >= ${addParam(startOfUtcDay)}`);
+    } else if (dto.timeRange === '24h') {
+      conditions.push(
+        `c.created_at >= ${addParam(new Date(Date.now() - 24 * 60 * 60 * 1000))}`,
+      );
+    }
+
+    const activeCond =
+      'cs.is_active = true AND cs.is_free = true AND (cs.expires_at IS NULL OR cs.expires_at >= NOW())';
+    const expiryStatus = dto.expiryStatus ?? 'active';
+
+    if (dto.providerId) {
+      const providerPlaceholder = addParam(dto.providerId);
+      if (expiryStatus === 'active') {
+        conditions.push(
+          `EXISTS (SELECT 1 FROM coupon_sources cs WHERE cs.course_id = c.id AND cs.provider_id = ${providerPlaceholder} AND ${activeCond})`,
+        );
+      } else if (expiryStatus === 'expired') {
+        conditions.push(
+          `EXISTS (SELECT 1 FROM coupon_sources cs WHERE cs.course_id = c.id AND cs.provider_id = ${providerPlaceholder} AND NOT (${activeCond}))`,
+        );
+      } else {
+        conditions.push(
+          `EXISTS (SELECT 1 FROM coupon_sources cs WHERE cs.course_id = c.id AND cs.provider_id = ${providerPlaceholder})`,
+        );
+      }
+    } else if (expiryStatus === 'active') {
+      conditions.push(
+        `EXISTS (SELECT 1 FROM coupon_sources cs WHERE cs.course_id = c.id AND ${activeCond})`,
+      );
+    } else if (expiryStatus === 'expired') {
+      conditions.push(
+        `NOT EXISTS (SELECT 1 FROM coupon_sources cs WHERE cs.course_id = c.id AND ${activeCond})`,
+      );
+    }
+
+    return {
+      whereSql: conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '',
+      params,
+    };
   }
 
   async getSimilarCourses(courseId: string, limit = 4): Promise<Course[]> {
