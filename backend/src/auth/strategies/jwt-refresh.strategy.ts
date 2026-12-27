@@ -20,7 +20,7 @@ export class JwtRefreshStrategy extends PassportStrategy(
 
   validate(
     req: Request,
-    payload: { sub: string; email: string; role: string },
+    payload: { sub: string; email: string; role: string; jti?: string },
   ) {
     const refreshToken =
       (req.body as { refreshToken?: string }).refreshToken ?? '';
@@ -28,6 +28,7 @@ export class JwtRefreshStrategy extends PassportStrategy(
       id: payload.sub,
       email: payload.email,
       role: payload.role,
+      jti: payload.jti,
       refreshToken,
     };
   }

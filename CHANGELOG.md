@@ -1,5 +1,44 @@
 # Changelog
 
+## [Unreleased]
+
+### Security & Stability
+
+- Enforce `ADMIN` role checks on provider mutation/scrape/test/retry endpoints (`PATCH /providers/:id`, `POST /providers/scrape`, `POST /providers/:id/test`, `POST /providers/:id/retry`) and all `/settings/:key` routes
+- Validate `PATCH /users/:id/role` request body with `UpdateRoleDto` (`@IsEnum(Role)`) and add `@Max(100)` pagination bounds across courses, history, provider logs, and notifications
+- Check refresh token `jti` against the token blacklist in `AuthService.refreshTokens` and blacklist logged-out sessions for the full refresh token TTL
+- Tighten production CORS in `backend/src/main.ts` to strictly enforce `CORS_ORIGIN` allowlist (remove `*.vercel.app` wildcard matching)
+- Replace shell `exec()` with `execFile()` and add an overlap lock in `JobsService.triggerPythonScraper()` to prevent shell interpolation issues and concurrent scraper collisions
+- Neutralize CSV formula injection (`=`, `+`, `-`, `@`, `\t`, `\r`) and validate `format`/`type` export params via `ExportCoursesDto`
+- Redact proxy credentials from warning logs in `scraper/src/utils/http_client.py`
+- Scope `POST /courses/:id/report-expired` so admins immediately deactivate matching coupon sources while regular users submit an admin notification for review
+
+### Bug Fixes
+
+- Fix `CoursesService.semanticSearch` COUNT query parameter mismatch on PostgreSQL (removed stray `vectorSql` argument)
+- Remove duplicate `triggerPythonScraper()` call in `ProvidersService.triggerScrape()`, remove fabricated `setTimeout`/`Math.random()` scraper logs/results, and wire `retryProvider()` to `enqueueScrapeJob()`
+- Serialize concurrent 401 token refreshes in `frontend/src/lib/api-client.ts` with a shared in-flight promise so dashboard loads do not hit the `/auth/refresh` throttle
+- Add sign-in/sign-out UI and `Authorization: Bearer` headers to the browser extension (`extension/popup.html`, `extension/popup.js`) and cap history fetch to `limit=100`
+- Display the signed-in user's real email and role (decoded from JWT) on the Settings page and hide admin-only controls from regular users
+
+### Scraper Engine & Database
+
+- Fix `Database.execute_many` in `scraper/src/db.py` to rewrite `NOW()` to `CURRENT_TIMESTAMP` for SQLite, fix left-to-right `gen_random_uuid()` parameter ordering, serialize `datetime` params to ISO strings on SQLite, and tighten `_is_sqlite` URL detection
+- Run the full validation, English language filter, and deduplication pipeline inside `scraper/run_all.py`
+- Schedule `validate-active-courses` from Python's scheduler thread in `scraper/src/main.py` and remove dead BullMQ repeatable scheduling from `JobsService.onModuleInit()`
+- Track truly new course IDs via `count_new_courses()` in `scraper/src/pipeline/store.py` so notifications are only sent for newly discovered courses
+
+### Refactoring & Chores
+
+- Replace `uuid` package with built-in `node:crypto` `randomUUID()` and remove `uuid`/`@types/uuid` from `backend/package.json`
+- Remove unused `NotificationsService` injection/module import from `JobsModule`, unused `notifyNewCourses`/`notifyExpiringSoon` methods from `NotificationsService`, unused `better-sqlite3` import and repeat fake log seeding from `backend/prisma/seed.ts`, and update `scraper/src/providers/__init__.py` docstring count to 10
+- Untrack `backend/dev.db` (and add to `.gitignore`), remove stray `pgAdmin ` file, remove unused `scraper/tests/fixtures/course_vania_sample.html`, and remove no-op `frontend/src/proxy.ts`
+
+### Testing & Verification
+
+- Add unit tests for `semanticSearch`, `exportCourses`, `reportExpired`, and refresh-token revocation (`backend`: 13 suites, 89 passed tests)
+- Add regression tests for SQLite query rewriting, `NOW()` handling, `count_new_courses`, and proxy credential redaction (`scraper`: 6 files, 106 passed tests)
+
 ## [1.0.6] - 2026-11-19
 
 ### Automation & CI/CD

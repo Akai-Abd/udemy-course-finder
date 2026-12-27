@@ -26,11 +26,15 @@ export class NotificationsController {
     @Query('page') page?: number,
     @Query('limit') limit?: number,
   ) {
-    return this.notificationsService.list(
-      userId,
-      page ? Number(page) : 1,
-      limit ? Number(limit) : 20,
-    );
+    const parsedPage = Number(page);
+    const parsedLimit = Number(limit);
+    const safePage =
+      Number.isFinite(parsedPage) && parsedPage > 0 ? Math.floor(parsedPage) : 1;
+    const safeLimit =
+      Number.isFinite(parsedLimit) && parsedLimit > 0
+        ? Math.min(Math.floor(parsedLimit), 100)
+        : 20;
+    return this.notificationsService.list(userId, safePage, safeLimit);
   }
 
   @Get('unread-count')

@@ -101,10 +101,24 @@ describe('AuthService', () => {
     it('should return new tokens for a valid user', async () => {
       usersService.findById!.mockResolvedValue(mockUser as any);
 
-      const result = await service.refreshTokens('user-1', 'old-refresh-token');
+      const result = await service.refreshTokens(
+        'user-1',
+        'old-refresh-token',
+        'valid-jti',
+      );
 
       expect(result).toHaveProperty('accessToken');
       expect(result).toHaveProperty('refreshToken');
+      expect(tokenBlacklist.isBlacklisted).toHaveBeenCalledWith('valid-jti');
+    });
+
+    it('should reject a blacklisted refresh token JTI', async () => {
+      tokenBlacklist.isBlacklisted!.mockResolvedValue(true);
+
+      await expect(
+        service.refreshTokens('user-1', 'revoked-refresh-token', 'revoked-jti'),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(usersService.findById).not.toHaveBeenCalled();
     });
 
     it('should throw ForbiddenException when user not found', async () => {
@@ -117,8 +131,11 @@ describe('AuthService', () => {
   });
 
   describe('logout', () => {
-    it('should blacklist the token JTI', async () => {
+    it('should blacklist the token JTI for at least the refresh TTL', async () => {
       const futureExp = Math.floor(Date.now() / 1000) + 900; // 15 min from now
+      configService.get!.mockImplementation((key: string) =>
+        key === 'JWT_REFRESH_EXPIRY' ? '7d' : '15m',
+      );
       jwtService.decode!.mockReturnValue({
         jti: 'test-jti',
         exp: futureExp,
@@ -129,7 +146,7 @@ describe('AuthService', () => {
       expect(result).toEqual({ message: 'Logged out successfully' });
       expect(tokenBlacklist.blacklist).toHaveBeenCalledWith(
         'test-jti',
-        expect.any(Number),
+        7 * 24 * 60 * 60,
       );
     });
 

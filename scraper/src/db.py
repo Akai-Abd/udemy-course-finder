@@ -6,6 +6,7 @@ All database operations go through this module.
 """
 
 import logging
+import re
 import sqlite3
 import uuid
 from contextlib import contextmanager
@@ -29,9 +30,8 @@ class Database:
     def __init__(self, database_url: str, min_connections: int = 2, max_connections: int = 10):
         self._database_url = database_url
         self._is_sqlite = (
-            database_url.startswith("file:")
+            database_url.startswith(("file:", "sqlite:"))
             or database_url.endswith(".db")
-            or "sqlite" in database_url
         )
         self._db_path = (
             database_url.replace("file:", "").split("?")[0]
@@ -94,18 +94,37 @@ class Database:
         finally:
             self._pool.putconn(conn)
 
+    @staticmethod
+    def _prepare_sqlite_query(
+        query: str, params: tuple | list | None = None
+    ) -> tuple[str, tuple]:
+        """Convert Postgres placeholders/functions to SQLite left-to-right."""
+        clean_query = query.replace("%s", "?").replace("NOW()", "CURRENT_TIMESTAMP")
+        param_iter = iter(params or ())
+        prepared_params: list = []
+
+        def _replace_token(match: re.Match) -> str:
+            token = match.group(0)
+            if token == "gen_random_uuid()":
+                prepared_params.append(str(uuid.uuid4()))
+            else:
+                value = next(param_iter, None)
+                if isinstance(value, datetime):
+                    value = value.isoformat()
+                prepared_params.append(value)
+            return "?"
+
+        clean_query = re.sub(r"gen_random_uuid\(\)|\?", _replace_token, clean_query)
+        return clean_query, tuple(prepared_params)
+
     def execute(self, query: str, params: tuple | None = None) -> list[dict]:
         """Execute a query and return results as list of dicts."""
         if self._is_sqlite:
-            clean_query = query.replace("%s", "?").replace("NOW()", "CURRENT_TIMESTAMP")
-            prepared_params = list(params) if params else []
-            while "gen_random_uuid()" in clean_query:
-                clean_query = clean_query.replace("gen_random_uuid()", "?", 1)
-                prepared_params.insert(0, str(uuid.uuid4()))
+            clean_query, prepared_params = self._prepare_sqlite_query(query, params)
 
             with self.get_connection() as conn:
                 cursor = conn.cursor()
-                cursor.execute(clean_query, tuple(prepared_params))
+                cursor.execute(clean_query, prepared_params)
                 if cursor.description:
                     return [dict(row) for row in cursor.fetchall()]
                 return []
@@ -125,9 +144,13 @@ class Database:
     def execute_many(self, query: str, params_list: list[tuple]) -> None:
         """Execute a query with multiple parameter sets."""
         if self._is_sqlite:
-            clean_query = query.replace("%s", "?")
+            clean_query = query.replace("%s", "?").replace("NOW()", "CURRENT_TIMESTAMP")
+            prepared_list = [
+                tuple(p.isoformat() if isinstance(p, datetime) else p for p in row)
+                for row in params_list
+            ]
             with self.get_connection() as conn:
-                conn.executemany(clean_query, params_list)
+                conn.executemany(clean_query, prepared_list)
             return
 
         with self.get_connection() as conn:

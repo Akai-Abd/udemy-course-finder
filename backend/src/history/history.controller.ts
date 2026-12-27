@@ -32,11 +32,14 @@ export class HistoryController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
-    return this.historyService.findByUser(
-      userId,
-      page ? parseInt(page, 10) : 1,
-      limit ? parseInt(limit, 10) : 20,
-    );
+    const parsedPage = Number.parseInt(page ?? '1', 10);
+    const parsedLimit = Number.parseInt(limit ?? '20', 10);
+    const safePage = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+    const safeLimit =
+      Number.isFinite(parsedLimit) && parsedLimit > 0
+        ? Math.min(parsedLimit, 100)
+        : 20;
+    return this.historyService.findByUser(userId, safePage, safeLimit);
   }
 
   @Post()

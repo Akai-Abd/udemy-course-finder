@@ -4,6 +4,7 @@ import {
   Post,
   Param,
   Query,
+  Body,
   Request,
   Res,
 } from '@nestjs/common';
@@ -15,7 +16,12 @@ import {
   ApiBearerAuth,
 } from '@nestjs/swagger';
 import { CoursesService } from './courses.service';
-import { ListCoursesDto, SearchCoursesDto } from './dto';
+import {
+  ListCoursesDto,
+  SearchCoursesDto,
+  ExportCoursesDto,
+  ReportExpiredDto,
+} from './dto';
 import { CurrentUser } from '../common/decorators';
 
 @ApiTags('Courses')
@@ -55,14 +61,13 @@ export class CoursesController {
   @Get('export')
   @ApiOperation({ summary: 'Export courses (CSV or JSON)' })
   async exportCourses(
-    @Query('format') format: 'csv' | 'json',
-    @Query('type') type: 'all' | 'favorites',
+    @Query() dto: ExportCoursesDto,
     @CurrentUser('id') userId: string,
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = await this.coursesService.exportCourses(
-      format || 'csv',
-      type || 'all',
+      dto.format ?? 'csv',
+      dto.type ?? 'all',
       userId,
     );
     res.setHeader('Content-Type', result.contentType);
@@ -97,8 +102,13 @@ export class CoursesController {
 
   @Post(':id/report-expired')
   @ApiOperation({ summary: 'Report a course coupon as expired' })
-  @ApiResponse({ status: 200, description: 'Course coupon marked as expired' })
-  async reportExpired(@Param('id') id: string) {
-    return this.coursesService.reportExpired(id);
+  @ApiResponse({ status: 200, description: 'Course coupon report handled' })
+  async reportExpired(
+    @Param('id') id: string,
+    @CurrentUser('role') role: string,
+    @CurrentUser('id') userId: string,
+    @Body() dto?: ReportExpiredDto,
+  ) {
+    return this.coursesService.reportExpired(id, role, userId, dto?.providerId);
   }
 }

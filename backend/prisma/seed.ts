@@ -1,7 +1,6 @@
 import { PrismaClient, Role, ProviderStatus } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
-import Database from 'better-sqlite3';
 import { Pool } from 'pg';
 import * as argon2 from 'argon2';
 
@@ -61,7 +60,7 @@ async function main() {
     const p = providers[i];
     const lastRun = new Date(Date.now() - (i + 1) * 15 * 60 * 1000); // 15 mins apart
 
-    const providerRecord = await prisma.provider.upsert({
+    await prisma.provider.upsert({
       where: { name: p.name },
       update: {
         baseUrl: p.baseUrl,
@@ -75,19 +74,6 @@ async function main() {
         timeoutMs: 30000,
         lastStatus: ProviderStatus.SUCCESS,
         lastRunAt: lastRun,
-      },
-    });
-
-    await prisma.log.create({
-      data: {
-        providerId: providerRecord.id,
-        status: 'SUCCESS',
-        message: `Scraped ${10 + i * 2} coupon links successfully.`,
-        coursesFound: 15 + i * 2,
-        coursesAccepted: 10 + i,
-        coursesRejected: 5 + i,
-        startedAt: lastRun,
-        finishedAt: new Date(lastRun.getTime() + 4500),
       },
     });
   }

@@ -172,9 +172,18 @@
 
   <div id="status-text" class="status">Connecting to local server...</div>
 
+  <div id="auth-panel" class="settings" style="display: none; border-top: none; margin-top: 0; padding-top: 0; margin-bottom: 10px;">
+    <label>Email:</label>
+    <input type="email" id="auth-email" placeholder="admin@localhost.local">
+    <label style="display:block; margin-top:6px;">Password:</label>
+    <input type="password" id="auth-password" placeholder="Password">
+    <button id="btn-login" class="btn btn-primary" style="margin-top:8px;">Sign In</button>
+  </div>
+
   <div class="settings">
     <label>API Endpoint:</label>
     <input type="text" id="api-url" value="http://localhost:4000">
+    <button id="btn-logout" class="btn btn-secondary" style="margin-top:8px; display:none;">Sign Out</button>
   </div>
 
   <script src="popup.js"></script>

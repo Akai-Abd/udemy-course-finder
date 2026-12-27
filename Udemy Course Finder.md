@@ -271,7 +271,7 @@ Setting (standalone key-value)
 
 **Base URL:** `http://localhost:4000` (dev) / `http://localhost:4001` (Docker)  
 **Swagger Docs:** `/api`  
-**CORS:** Enforces `CORS_ORIGIN` allowlist in production, dynamically supports `*.vercel.app` subdomains, and permits all origins in development (`origin.endsWith('.vercel.app') || !origin || allowedOrigins.includes(origin) || NODE_ENV !== 'production'`)
+**CORS:** Enforces strict `CORS_ORIGIN` allowlist in production and permits all origins in development (`!origin || allowedOrigins.includes(origin) || NODE_ENV !== 'production'`)
 
 ### 6.1 Auth (`/auth`)
 
@@ -280,7 +280,7 @@ Setting (standalone key-value)
 | `POST` | `/auth/login` | Public | Login with email/password → accessToken + refreshToken |
 | `POST` | `/auth/register` | Public | Register new user |
 | `POST` | `/auth/refresh` | Public | Refresh expired access token |
-| `POST` | `/auth/logout` | JWT | Logout + blacklist refresh token in Redis |
+| `POST` | `/auth/logout` | JWT | Logout + blacklist session JTI (access + refresh TTL) |
 | `PATCH` | `/auth/password` | JWT | Change password (current + new) |
 
 ### 6.2 Courses (`/courses`)
@@ -291,11 +291,11 @@ Setting (standalone key-value)
 | `GET` | `/courses/search` | JWT | Full-text search with pagination & filters |
 | `GET` | `/courses/search/semantic` | JWT | AI-powered semantic search (pgvector) |
 | `GET` | `/courses/recommendations` | JWT | Personalized recommendations from history |
-| `GET` | `/courses/export` | JWT | Export courses as CSV or JSON (query: `format`, `type`) |
+| `GET` | `/courses/export` | JWT | Export courses as CSV or JSON (query: `format`, `type`; CSV formula-escaped) |
 | `GET` | `/courses/stats` | JWT | Course statistics (total, active, expiring) |
 | `GET` | `/courses/:id` | JWT | Single course details |
 | `GET` | `/courses/:id/similar` | JWT | Similar courses (vector similarity) |
-| `POST` | `/courses/:id/report-expired` | JWT | Report an expired/exhausted coupon (marks coupon source inactive immediately) |
+| `POST` | `/courses/:id/report-expired` | JWT | Report an expired coupon (admin deactivates immediately; regular user notifies admins for review) |
 
 ### 6.3 Providers (`/providers`)
 
@@ -535,7 +535,7 @@ Logout
 | Rate Limiting | 100 requests per 60 seconds per IP (ThrottlerGuard) |
 | Input Validation | class-validator whitelist + forbidNonWhitelisted |
 | HTTP Headers | Helmet middleware (crossOriginResourcePolicy: cross-origin) |
-| CORS | Production allowlist via `CORS_ORIGIN` + dynamic `*.vercel.app` matching (`credentials: true`), permissive in dev |
+| CORS | Strict production allowlist via `CORS_ORIGIN` (`credentials: true`), permissive in dev |
 | Role-Based Access | `@Roles(Role.ADMIN)` decorator for admin-only endpoints |
 
 ---
@@ -668,7 +668,7 @@ On first startup, `prisma db seed` creates:
 
 ### 13.1 Test File Inventory
 
-**Backend Unit Tests (13 test suites, 83 passed tests):**
+**Backend Unit Tests (13 test suites, 89 passed tests):**
 - `analytics.service.spec.ts` — Analytics calculation & time-series overview
 - `providers.repository.spec.ts` — Provider repository data access
 - `auth.service.spec.ts` — User authentication, JWT issuance & verification
@@ -770,8 +770,7 @@ udemy-course-finder/
 │   └── package.json
 ├── frontend/                       # Next.js 16 dashboard
 │   ├── src/
-│   │   ├── proxy.ts                # Next.js middleware (public path allowlisting)
-│   │   ├── app/
+│   │   ├── app/                    # App Router pages & layouts
 │   │   │   ├── layout.tsx          # Root layout: fonts, theme, query provider
 │   │   │   ├── page.tsx            # Root redirect to /dashboard
 │   │   │   ├── globals.css         # TailwindCSS theme + custom styles
@@ -960,14 +959,14 @@ The scraper supports rotating HTTP proxies:
 | Semantic Search (pgvector) | ✅ Complete | HuggingFace all-MiniLM-L6-v2 embeddings |
 | Course Export (CSV/JSON) | ✅ Complete | All courses or favorites |
 | Enrolled / Click Tracking | ✅ Complete | Visual `OPENED` tags, `Hide Opened` toolbar toggle, optimistic local history updates |
-| Test Suites | ✅ Complete | 13 unit specs (83 passed tests), 6 E2E specs (22 passed tests), 6 pytest files |
+| Test Suites | ✅ Complete | 13 unit specs (89 passed tests), 6 E2E specs (22 passed tests), 6 pytest files (106 passed tests) |
 | SQLite Standalone Mode | ✅ Complete | `ENABLE_REDIS=false` for local dev without Docker |
 
 ### 16.2 Known Issues / Technical Debt
 
 | Issue | Severity | Details |
 |-------|----------|--------|
-| CORS domain allowlisting | Resolved | Enforces `CORS_ORIGIN` allowlist in production with dynamic `*.vercel.app` matching in `backend/src/main.ts` |
+| CORS domain allowlisting | Resolved | Enforces strict `CORS_ORIGIN` allowlist in production in `backend/src/main.ts` |
 | Frontend `api/` route dirs empty | Info | Directory structure exists for Next.js App Router API route handlers if required |
 | Scraper path resolution | Resolved | `jobs.service.ts` uses multi-candidate dynamic path search (`process.cwd()`, `__dirname`, etc.) |
 | Scraper automation CI/CD | Resolved | Added `.github/workflows/scrape.yml` automated 12-hour cron workflow with Python 3.12 |

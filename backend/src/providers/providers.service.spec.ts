@@ -109,6 +109,7 @@ describe('ProvidersService', () => {
 
       expect(result.jobId).toBe('job-1');
       expect(jobsService.enqueueScrapeJob).toHaveBeenCalledWith('prov-1');
+      expect(jobsService.triggerPythonScraper).not.toHaveBeenCalled();
     });
 
     it('should enqueue scrape for all providers', async () => {
@@ -138,6 +139,8 @@ describe('ProvidersService', () => {
       const result = await service.retryProvider('prov-1');
 
       expect(result.message).toBe('Retry initiated for Real Discount');
+      expect(result.jobId).toBe('job-1');
+      expect(jobsService.enqueueScrapeJob).toHaveBeenCalledWith('prov-1');
       expect(repository.update).toHaveBeenCalledWith('prov-1', {
         lastStatus: 'RUNNING',
         lastRunAt: expect.any(Date),

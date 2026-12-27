@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Course } from '@prisma/client';
 import { CoursesRepository, PaginatedResult } from './courses.repository';
 import { ListCoursesDto, SearchCoursesDto } from './dto';
@@ -76,6 +76,8 @@ export function mapCourseToResponse(
 
 @Injectable()
 export class CoursesService {
+  private readonly logger = new Logger(CoursesService.name);
+
   constructor(
     private readonly coursesRepository: CoursesRepository,
     private readonly prisma: PrismaService,
@@ -282,7 +284,6 @@ export class CoursesService {
           `SELECT COUNT(*)::bigint as count
            FROM course_embeddings ce
            JOIN courses c ON c.id = ce.course_id`,
-          vectorSql,
         ),
       ]);
 
@@ -335,7 +336,10 @@ export class CoursesService {
         limit,
         totalPages: Math.ceil(total / limit),
       };
-    } catch {
+    } catch (error) {
+      this.logger.warn(
+        `Semantic search failed, falling back to keyword search: ${error instanceof Error ? error.message : String(error)}`,
+      );
       return this.search(dto);
     }
   }
@@ -393,8 +397,12 @@ export class CoursesService {
     type: 'all' | 'favorites' = 'all',
     userId?: string,
   ) {
+    const safeFormat: 'csv' | 'json' = format === 'json' ? 'json' : 'csv';
+    const safeType: 'all' | 'favorites' =
+      type === 'favorites' ? 'favorites' : 'all';
+
     let courses: any[] = [];
-    if (type === 'favorites' && userId) {
+    if (safeType === 'favorites' && userId) {
       const favs = await this.prisma.favorite.findMany({
         where: { userId },
         include: {
@@ -415,13 +423,19 @@ export class CoursesService {
       courses = res.data.map((c) => mapCourseToResponse(c));
     }
 
-    if (format === 'json') {
+    if (safeFormat === 'json') {
       return {
         data: JSON.stringify(courses, null, 2),
-        filename: `udemy-courses-${type}-${Date.now()}.json`,
+        filename: `udemy-courses-${safeType}-${Date.now()}.json`,
         contentType: 'application/json',
       };
     }
+
+    const escapeCsvCell = (value: unknown): string => {
+      const raw = String(value ?? '');
+      const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+      return `"${neutralized.replace(/"/g, '""')}"`;
+    };
 
     const headers = [
       'ID',
@@ -435,15 +449,17 @@ export class CoursesService {
       'Created At',
     ];
     const rows = courses.map((c) => [
-      c.id,
-      `"${(c.title || '').replace(/"/g, '""')}"`,
-      `"${c.udemyUrl || ''}"`,
-      `"${c.couponUrl || ''}"`,
-      `"${c.category?.name || ''}"`,
-      `"${c.provider?.name || ''}"`,
-      c.rating ?? '',
-      `"${(c.instructor || '').replace(/"/g, '""')}"`,
-      c.createdAt,
+      escapeCsvCell(c.id),
+      escapeCsvCell(c.title),
+      escapeCsvCell(c.udemyUrl),
+      escapeCsvCell(c.couponUrl),
+      escapeCsvCell(c.category?.name),
+      escapeCsvCell(c.provider?.name),
+      escapeCsvCell(c.rating),
+      escapeCsvCell(c.instructor),
+      escapeCsvCell(
+        c.createdAt instanceof Date ? c.createdAt.toISOString() : c.createdAt,
+      ),
     ]);
 
     const csvContent = [
@@ -453,16 +469,61 @@ export class CoursesService {
 
     return {
       data: csvContent,
-      filename: `udemy-courses-${type}-${Date.now()}.csv`,
+      filename: `udemy-courses-${safeType}-${Date.now()}.csv`,
       contentType: 'text/csv',
     };
   }
 
-  async reportExpired(id: string) {
-    await this.prisma.couponSource.updateMany({
-      where: { courseId: id },
-      data: { isActive: false },
+  async reportExpired(
+    id: string,
+    role?: string,
+    userId?: string,
+    providerId?: string,
+  ) {
+    const course = await this.prisma.course.findUnique({
+      where: { id },
+      select: { id: true, title: true },
     });
-    return { success: true, message: 'Coupon reported and marked as expired' };
+    if (!course) {
+      throw new NotFoundException(`Course with id ${id} not found`);
+    }
+
+    if (role === 'ADMIN') {
+      await this.prisma.couponSource.updateMany({
+        where: {
+          courseId: id,
+          ...(providerId ? { providerId } : {}),
+        },
+        data: { isActive: false },
+      });
+      return {
+        success: true,
+        message: 'Coupon reported and marked as expired',
+      };
+    }
+
+    const admins = await this.prisma.user.findMany({
+      where: { role: 'ADMIN' },
+      select: { id: true },
+    });
+    if (admins.length > 0) {
+      await this.prisma.notification.createMany({
+        data: admins.map((admin) => ({
+          userId: admin.id,
+          type: 'SYSTEM',
+          title: 'Coupon expiry reported',
+          message: `A user reported "${course.title}" as expired.`,
+          metadata: {
+            courseId: course.id,
+            providerId: providerId ?? null,
+            reportedBy: userId ?? null,
+          },
+        })),
+      });
+    }
+    return {
+      success: true,
+      message: 'Expiry report submitted for admin review',
+    };
   }
 }

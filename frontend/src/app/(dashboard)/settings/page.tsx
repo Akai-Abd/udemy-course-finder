@@ -15,10 +15,30 @@ import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { authApi, settingsApi } from "@/lib/api-client";
+import { useAuth } from "@/lib/hooks/use-auth";
 import { useNotificationPreferences, useUpdateNotificationPreferences } from "@/lib/hooks/use-notifications";
 import { toast } from "sonner";
 
+function decodeJwtProfile(token: string | null): { email: string; role: string } {
+  if (!token) return { email: "Unknown", role: "USER" };
+  try {
+    const part = token.split(".")[1];
+    if (!part) return { email: "Unknown", role: "USER" };
+    const normalized = part.replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(atob(normalized)) as { email?: string; role?: string };
+    return {
+      email: payload.email || "Unknown",
+      role: payload.role || "USER",
+    };
+  } catch {
+    return { email: "Unknown", role: "USER" };
+  }
+}
+
 export default function SettingsPage() {
+  const accessToken = useAuth((s) => s.accessToken);
+  const profile = decodeJwtProfile(accessToken);
+  const isAdmin = profile.role === "ADMIN";
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -36,12 +56,13 @@ export default function SettingsPage() {
   const [testResult, setTestResult] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isAdmin) return;
     settingsApi.get("proxies")
       .then((res) => {
         setProxies(res.data.value || "");
       })
       .catch(() => {});
-  }, []);
+  }, [isAdmin]);
 
   const handleSaveProxies = async () => {
     setIsSavingProxies(true);
@@ -165,20 +186,24 @@ export default function SettingsPage() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
             <div>
               <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Email Address</p>
-              <p className="text-sm font-bold text-foreground/90 mt-0.5">admin@localhost.local</p>
+              <p className="text-sm font-bold text-foreground/90 mt-0.5">{profile.email}</p>
             </div>
             <div>
               <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">User Permission Role</p>
-              <Badge variant="secondary" className="mt-0.5 text-[10px] font-extrabold bg-primary/10 text-primary border border-primary/10">Admin</Badge>
+              <Badge variant="secondary" className="mt-0.5 text-[10px] font-extrabold bg-primary/10 text-primary border border-primary/10">
+                {profile.role === "ADMIN" ? "Admin" : "User"}
+              </Badge>
             </div>
-            <div>
-              <Button variant="outline" size="sm" className="h-9 text-xs font-bold rounded-xl border-border/40 gap-1.5" asChild>
-                <Link href="/admin/users">
-                  <Users className="h-3.5 w-3.5 text-indigo-500" />
-                  Manage Users
-                </Link>
-              </Button>
-            </div>
+            {isAdmin && (
+              <div>
+                <Button variant="outline" size="sm" className="h-9 text-xs font-bold rounded-xl border-border/40 gap-1.5" asChild>
+                  <Link href="/admin/users">
+                    <Users className="h-3.5 w-3.5 text-indigo-500" />
+                    Manage Users
+                  </Link>
+                </Button>
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -390,7 +415,8 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
-      {/* Scraper Proxies */}
+      {/* Scraper Proxies (Admin only) */}
+      {isAdmin && (
       <Card className="border border-border/30 bg-card/45 backdrop-blur-sm shadow-sm rounded-2xl">
         <CardHeader>
           <CardTitle className="text-base font-bold flex items-center gap-2 text-foreground/90">
@@ -454,6 +480,7 @@ export default function SettingsPage() {
           </div>
         </CardContent>
       </Card>
+      )}
 
       {/* System Info */}
       <Card className="border border-border/30 bg-card/45 backdrop-blur-sm shadow-sm rounded-2xl">

@@ -151,9 +151,24 @@ def store_courses(
     return stored
 
 
+def count_new_courses(db: Database, courses: list[ScrapedCourse]) -> int:
+    """Count how many courses do not yet exist in the database."""
+    ids = [c.udemy_course_id for c in courses if c.udemy_course_id]
+    if not ids:
+        return 0
+    placeholders = ", ".join(["%s"] * len(ids))
+    rows = db.execute(
+        f"SELECT udemy_course_id FROM courses WHERE udemy_course_id IN ({placeholders})",
+        tuple(ids),
+    )
+    existing = {row["udemy_course_id"] for row in rows}
+    return len(set(ids) - existing)
+
+
 def create_log_entry(
     db: Database,
     result: ScrapeResult,
+    new_courses_count: int | None = None,
 ) -> None:
     """Create a log entry for a scrape run."""
     provider_id = _resolve_provider_id(db, result.provider_name)
@@ -190,9 +205,12 @@ def create_log_entry(
     except Exception as e:
         logger.error(f"Failed to create log entry: {e}")
 
-    if result.courses_accepted > 0:
+    notify_count = (
+        new_courses_count if new_courses_count is not None else 0
+    )
+    if notify_count > 0:
         _create_notifications_for_new_courses(
-            db, result.courses_accepted, result.provider_name
+            db, notify_count, result.provider_name
         )
 
 

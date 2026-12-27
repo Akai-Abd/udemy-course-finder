@@ -6,6 +6,7 @@ import {
   Param,
   Body,
   Query,
+  ForbiddenException,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -16,12 +17,19 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { ProvidersService } from './providers.service';
 import { UpdateProviderDto, TriggerScrapeDto } from './dto';
+import { CurrentUser } from '../common/decorators';
 
 @ApiTags('Providers')
 @ApiBearerAuth()
 @Controller('providers')
 export class ProvidersController {
   constructor(private readonly providersService: ProvidersService) {}
+
+  private assertAdmin(role: string): void {
+    if (role !== 'ADMIN') {
+      throw new ForbiddenException('Admin access required');
+    }
+  }
 
   @Get()
   @ApiOperation({ summary: 'List all scraper sources with status' })
@@ -33,7 +41,12 @@ export class ProvidersController {
   @Patch(':id')
   @ApiOperation({ summary: 'Update provider (enable/disable, timeout)' })
   @ApiResponse({ status: 200, description: 'Updated provider' })
-  async update(@Param('id') id: string, @Body() dto: UpdateProviderDto) {
+  async update(
+    @CurrentUser('role') role: string,
+    @Param('id') id: string,
+    @Body() dto: UpdateProviderDto,
+  ) {
+    this.assertAdmin(role);
     return this.providersService.update(id, dto);
   }
 
@@ -42,14 +55,19 @@ export class ProvidersController {
   @ApiOperation({ summary: 'Trigger a manual scrape' })
   @ApiResponse({ status: 200, description: 'Scrape job enqueued' })
   @ApiResponse({ status: 429, description: 'Too many scrape requests' })
-  async triggerScrape(@Body() dto: TriggerScrapeDto) {
+  async triggerScrape(
+    @CurrentUser('role') role: string,
+    @Body() dto: TriggerScrapeDto,
+  ) {
+    this.assertAdmin(role);
     return this.providersService.triggerScrape(dto.providerId);
   }
 
   @Post(':id/test')
   @ApiOperation({ summary: 'Test provider connectivity' })
   @ApiResponse({ status: 200, description: 'Test result' })
-  async test(@Param('id') id: string) {
+  async test(@CurrentUser('role') role: string, @Param('id') id: string) {
+    this.assertAdmin(role);
     return this.providersService.testProvider(id);
   }
 
@@ -58,7 +76,8 @@ export class ProvidersController {
   @ApiOperation({ summary: 'Retry failed scrape job' })
   @ApiResponse({ status: 200, description: 'Retry enqueued' })
   @ApiResponse({ status: 429, description: 'Too many retry requests' })
-  async retry(@Param('id') id: string) {
+  async retry(@CurrentUser('role') role: string, @Param('id') id: string) {
+    this.assertAdmin(role);
     return this.providersService.retryProvider(id);
   }
 
@@ -70,11 +89,14 @@ export class ProvidersController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
-    return this.providersService.getLogs(
-      id,
-      page ? parseInt(page, 10) : 1,
-      limit ? parseInt(limit, 10) : 20,
-    );
+    const parsedPage = Number.parseInt(page ?? '1', 10);
+    const parsedLimit = Number.parseInt(limit ?? '20', 10);
+    const safePage = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+    const safeLimit =
+      Number.isFinite(parsedLimit) && parsedLimit > 0
+        ? Math.min(parsedLimit, 100)
+        : 20;
+    return this.providersService.getLogs(id, safePage, safeLimit);
   }
 
   @Get(':id/stats')

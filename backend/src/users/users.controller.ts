@@ -8,8 +8,15 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { IsEnum } from 'class-validator';
+import { Role } from '@prisma/client';
 import { UsersService } from './users.service';
 import { CurrentUser } from '../common/decorators';
+
+class UpdateRoleDto {
+  @IsEnum(Role)
+  role!: Role;
+}
 
 @ApiTags('Users')
 @ApiBearerAuth()
@@ -38,12 +45,12 @@ export class UsersController {
   async updateRole(
     @CurrentUser('role') currentRole: string,
     @Param('id') id: string,
-    @Body('role') newRole: 'ADMIN' | 'USER',
+    @Body() dto: UpdateRoleDto,
   ) {
     if (currentRole !== 'ADMIN') {
       throw new ForbiddenException('Admin access required');
     }
-    const user = await this.usersService.updateRole(id, newRole);
+    const user = await this.usersService.updateRole(id, dto.role);
     return {
       id: user.id,
       email: user.email,

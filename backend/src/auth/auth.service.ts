@@ -8,7 +8,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as argon2 from 'argon2';
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID } from 'node:crypto';
 import { UsersService } from '../users/users.service';
 import { LoginDto, TokenResponseDto, RegisterDto } from './dto';
 import { TokenBlacklistService } from './token-blacklist.service';
@@ -67,7 +67,12 @@ export class AuthService {
     userId: string,
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     _refreshToken: string,
+    jti?: string,
   ): Promise<TokenResponseDto> {
+    if (jti && (await this.tokenBlacklist.isBlacklisted(jti))) {
+      throw new UnauthorizedException('Token has been revoked');
+    }
+
     const user = await this.usersService.findById(userId);
 
     if (!user) {
@@ -84,8 +89,14 @@ export class AuthService {
 
       if (decoded?.jti && decoded?.exp) {
         const remainingTtl = decoded.exp - Math.floor(Date.now() / 1000);
-        if (remainingTtl > 0) {
-          await this.tokenBlacklist.blacklist(decoded.jti, remainingTtl);
+        const refreshExpiry =
+          this.configService.get<string>('JWT_REFRESH_EXPIRY') ?? '7d';
+        const blacklistTtl = Math.max(
+          remainingTtl,
+          this.parseDurationToSeconds(refreshExpiry),
+        );
+        if (blacklistTtl > 0) {
+          await this.tokenBlacklist.blacklist(decoded.jti, blacklistTtl);
           this.logger.log(`Token blacklisted on logout (JTI: ${decoded.jti})`);
         }
       }
@@ -128,7 +139,7 @@ export class AuthService {
     email: string,
     role: string,
   ): Promise<TokenResponseDto> {
-    const jti = uuidv4();
+    const jti = randomUUID();
     const payload = { sub: userId, email, role, jti };
 
     const accessExpiry = (this.configService.get<string>('JWT_EXPIRY') ??
@@ -149,5 +160,18 @@ export class AuthService {
     ]);
 
     return { accessToken, refreshToken };
+  }
+
+  private parseDurationToSeconds(duration: string): number {
+    const match = duration.trim().match(/^(\d+)([smhd])$/);
+    if (!match) return 7 * 24 * 60 * 60;
+    const value = Number(match[1]);
+    const multipliers: Record<string, number> = {
+      s: 1,
+      m: 60,
+      h: 3600,
+      d: 86400,
+    };
+    return value * (multipliers[match[2]] ?? 86400);
   }
 }

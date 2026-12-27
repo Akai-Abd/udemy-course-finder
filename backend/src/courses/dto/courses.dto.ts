@@ -1,4 +1,4 @@
-import { IsOptional, IsString, IsInt, Min, IsEnum } from 'class-validator';
+import { IsOptional, IsString, IsInt, Min, Max, IsEnum, IsIn } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -17,11 +17,12 @@ export class ListCoursesDto {
   @Min(1)
   page?: number = 1;
 
-  @ApiPropertyOptional({ default: 20 })
+  @ApiPropertyOptional({ default: 20, maximum: 100 })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(100)
   limit?: number = 20;
 
   @ApiPropertyOptional()
@@ -66,4 +67,23 @@ export class SearchCoursesDto extends ListCoursesDto {
   @IsOptional()
   @IsString()
   query?: string;
+}
+
+export class ExportCoursesDto {
+  @ApiPropertyOptional({ enum: ['csv', 'json'], default: 'csv' })
+  @IsOptional()
+  @IsIn(['csv', 'json'])
+  format?: 'csv' | 'json' = 'csv';
+
+  @ApiPropertyOptional({ enum: ['all', 'favorites'], default: 'all' })
+  @IsOptional()
+  @IsIn(['all', 'favorites'])
+  type?: 'all' | 'favorites' = 'all';
+}
+
+export class ReportExpiredDto {
+  @ApiPropertyOptional({ description: 'Optional provider ID to scope the report' })
+  @IsOptional()
+  @IsString()
+  providerId?: string;
 }

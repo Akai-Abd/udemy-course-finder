@@ -1,28 +1,33 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { ConfigService } from '@nestjs/config';
 
-import { exec } from 'child_process';
-import * as path from 'path';
-import * as fs from 'fs';
-import { NotificationsService } from '../notifications/notifications.service';
+import { execFile } from 'node:child_process';
+import * as path from 'node:path';
+import * as fs from 'node:fs';
 
 @Injectable()
-export class JobsService implements OnModuleInit {
+export class JobsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(JobsService.name);
+  private isScraperRunning = false;
+  private standaloneInterval: NodeJS.Timeout | null = null;
 
   constructor(
     @InjectQueue('scrape-queue') private readonly scrapeQueue: Queue,
     private readonly configService: ConfigService,
-    private readonly notificationsService: NotificationsService,
   ) {
     this.scrapeQueue?.on?.('error', () => {
       // Silent error handler to catch BullMQ queue error events when Redis is offline
     });
   }
 
-  public triggerPythonScraper() {
+  public triggerPythonScraper(): boolean {
+    if (this.isScraperRunning) {
+      this.logger.warn('Python Scraper is already running; skipping duplicate trigger.');
+      return false;
+    }
+
     const scraperPath =
       [
         path.resolve(process.cwd(), '../scraper/run_all.py'),
@@ -45,11 +50,19 @@ export class JobsService implements OnModuleInit {
       !envDbUrl || envDbUrl.startsWith('file:') || envDbUrl.endsWith('.db');
     const dbTarget = isSqlite ? dbPath : envDbUrl;
 
+    this.isScraperRunning = true;
     this.logger.log(`🐍 Triggering Python Scraper: python3 ${scraperPath}`);
 
-    exec(
-      `DATABASE_URL="${dbTarget}" python3 "${scraperPath}"`,
+    execFile(
+      'python3',
+      [scraperPath],
+      {
+        env: { ...process.env, DATABASE_URL: dbTarget },
+        timeout: 10 * 60 * 1000,
+        maxBuffer: 5 * 1024 * 1024,
+      },
       (error, stdout) => {
+        this.isScraperRunning = false;
         if (error) {
           this.logger.error(`Python Scraper execution error: ${error.message}`);
           return;
@@ -60,9 +73,10 @@ export class JobsService implements OnModuleInit {
         }
       },
     );
+    return true;
   }
 
-  async onModuleInit() {
+  onModuleInit() {
     const intervalMinutes = this.configService.get<number>(
       'SCRAPE_INTERVAL_MINUTES',
       30,
@@ -75,63 +89,25 @@ export class JobsService implements OnModuleInit {
       this.logger.log(
         `⏰ Standalone mode: Scheduled live Python scraper every ${intervalMinutes} minutes`,
       );
-      setInterval(() => {
+      this.standaloneInterval = setInterval(() => {
         this.triggerPythonScraper();
       }, intervalMs);
+      this.standaloneInterval.unref();
       return;
     }
 
-    try {
-      // Remove any existing repeatable jobs to avoid duplicates
-      const existingRepeatables = await this.scrapeQueue.getRepeatableJobs();
-      for (const job of existingRepeatables) {
-        await this.scrapeQueue.removeRepeatableByKey(job.key);
-      }
+    // In Redis mode, the Python scraper owns scheduled scrape-all and
+    // validate-active-courses jobs because JobConsumer only polls the
+    // BullMQ `wait` list (not BullMQ's `delayed` repeatable sorted set).
+    this.logger.log(
+      '⏰ Redis mode: Scheduled jobs are managed by the Python scraper worker',
+    );
+  }
 
-      // Add new repeatable job
-      await this.scrapeQueue.add(
-        'scrape-all',
-        {},
-        {
-          repeat: {
-            every: intervalMs,
-          },
-          removeOnComplete: { count: 50 },
-          removeOnFail: { count: 100 },
-        },
-      );
-
-      this.logger.log(
-        `⏰ Scheduled scrape-all every ${intervalMinutes} minutes`,
-      );
-
-      // Add new repeatable validate job
-      const validateIntervalMinutes = this.configService.get<number>(
-        'VALIDATE_INTERVAL_MINUTES',
-        60,
-      );
-      const validateIntervalMs = validateIntervalMinutes * 60 * 1000;
-
-      await this.scrapeQueue.add(
-        'validate-active-courses',
-        {},
-        {
-          repeat: {
-            every: validateIntervalMs,
-          },
-          removeOnComplete: { count: 50 },
-          removeOnFail: { count: 100 },
-        },
-      );
-
-      this.logger.log(
-        `⏰ Scheduled validate-active-courses every ${validateIntervalMinutes} minutes`,
-      );
-    } catch (error) {
-      this.logger.warn(
-        `Failed to schedule repeatable job: ${error}. ` +
-          `The Python scraper has its own scheduler as fallback.`,
-      );
+  onModuleDestroy() {
+    if (this.standaloneInterval) {
+      clearInterval(this.standaloneInterval);
+      this.standaloneInterval = null;
     }
   }
 

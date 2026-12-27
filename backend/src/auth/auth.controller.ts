@@ -66,8 +66,9 @@ export class AuthController {
   async refresh(
     @CurrentUser('id') userId: string,
     @Body() body: RefreshTokenDto,
+    @CurrentUser('jti') jti?: string,
   ): Promise<TokenResponseDto> {
-    return this.authService.refreshTokens(userId, body.refreshToken);
+    return this.authService.refreshTokens(userId, body.refreshToken, jti);
   }
 
   @Post('logout')

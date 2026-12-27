@@ -16,7 +16,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from src.db import Database
 from src.providers import ALL_SCRAPERS, create_scraper
 from src.pipeline.normalizer import normalize_batch
-from src.pipeline.store import store_courses, create_log_entry, update_provider_status
+from src.pipeline.validator import validate_batch
+from src.pipeline.language_filter import filter_english
+from src.pipeline.deduplicator import deduplicate_batch
+from src.pipeline.store import (
+    store_courses,
+    count_new_courses,
+    create_log_entry,
+    update_provider_status,
+)
 from src.models import ScrapeResult
 
 logging.basicConfig(
@@ -41,7 +49,11 @@ def _run_single_scraper(provider_name: str, db_path: str) -> tuple[int, int]:
         logger.info(f"Found {courses_found} raw course links from {scraper.name}")
 
         normalized = normalize_batch(raw_courses)
-        stored = store_courses(db, normalized, scraper.name)
+        valid, _ = validate_batch(normalized)
+        english, _ = filter_english(valid)
+        deduplicated = deduplicate_batch(english)
+        new_count = count_new_courses(db, deduplicated)
+        stored = store_courses(db, deduplicated, scraper.name)
 
         finished_at = datetime.now(timezone.utc)
         update_provider_status(db, scraper.name, "SUCCESS")
@@ -50,14 +62,14 @@ def _run_single_scraper(provider_name: str, db_path: str) -> tuple[int, int]:
             provider_name=scraper.name,
             job_id="live-standalone-job",
             status="SUCCESS",
-            message=f"Scraped {courses_found} links, saved/updated {stored} courses.",
+            message=f"Scraped {courses_found} links, saved/updated {stored} courses ({new_count} new).",
             courses_found=courses_found,
             courses_accepted=stored,
             courses_rejected=courses_found - stored,
             started_at=started_at,
             finished_at=finished_at,
         )
-        create_log_entry(db, result)
+        create_log_entry(db, result, new_courses_count=new_count)
         logger.info(f"✅ {scraper.name}: Saved {stored} courses to database\n")
         return courses_found, stored
 

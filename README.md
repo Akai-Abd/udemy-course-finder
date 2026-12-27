@@ -282,7 +282,7 @@ If you encounter issues during installation or runtime, refer to the resolutions
 - **⭐ Favorites & History** — Save courses and track your browsing activity
 - **🎯 Opened / Enrollment Tracking** — Visual `OPENED` badges, state changes, and 1-click **Hide Opened** toolbar filter to hide already-enrolled courses
 - **⏱️ Time-Range Discovery Filters** — Filter course drops by **Today Only**, **Past 24 Hours**, or **All Time**
-- **🚩 Community Expiry Reporting** — Instant 1-click "Report Expired" flag on course cards (`POST /courses/:id/report-expired`) to immediately deactivate dead coupons
+- **🚩 Community Expiry Reporting** — 1-click "Report Expired" flag on course cards (`POST /courses/:id/report-expired`) that deactivates immediately for admins or notifies admins for review for regular users
 - **⚡ Multi-Threaded Parallel Scraping** — Concurrent scraping across all 10 sources (`max_workers=5`) with SQLite busy timeout protection
 - **🤖 GitHub Actions Automation** — Scheduled 12-hour cron workflow (`.github/workflows/scrape.yml`) for automated zero-cost scraping to PostgreSQL
 - **🕷️ 10 Scrapers** — Modular scraper architecture with a 6-stage data pipeline
@@ -412,7 +412,7 @@ python -m src.main
 <summary><b>Click to view Testing commands</b></summary>
 
 ```bash
-# Backend unit tests (13 test suites, 83 tests)
+# Backend unit tests (13 test suites, 89 tests)
 cd backend && npm test
 
 # Backend unit tests with coverage
@@ -421,7 +421,7 @@ cd backend && npm run test:cov
 # Backend E2E tests (6 test suites, 22 tests)
 cd backend && npm run test:e2e
 
-# Scraper tests
+# Scraper tests (6 test files, 106 tests)
 cd scraper && python -m pytest tests/ -v
 
 # Frontend type check & lint

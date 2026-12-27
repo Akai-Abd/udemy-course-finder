@@ -7,6 +7,7 @@ Shared requests session with User-Agent rotation, retries, timeouts, and rate li
 import time
 import logging
 from typing import Optional
+from urllib.parse import urlparse
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -40,6 +41,19 @@ def _get_user_agent() -> str:
     ua = _FALLBACK_UAS[_ua_index % len(_FALLBACK_UAS)]
     _ua_index += 1
     return ua
+
+
+def _redact_proxy(proxy: str | None) -> str:
+    """Strip credentials from a proxy URL before logging."""
+    if not proxy:
+        return "direct"
+    try:
+        parsed = urlparse(proxy)
+        host = parsed.hostname or "unknown"
+        port = f":{parsed.port}" if parsed.port else ""
+        return f"{parsed.scheme}://{host}{port}"
+    except Exception:
+        return "redacted-proxy"
 
 
 class HttpClient:
@@ -140,7 +154,7 @@ class HttpClient:
                 logger.debug(f"  → {response.status_code} ({len(response.content)} bytes)")
                 return response
             except (requests.exceptions.ProxyError, requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
-                logger.warning(f"Request failed using proxy {proxy}: {e}")
+                logger.warning(f"Request failed using proxy {_redact_proxy(proxy)}: {e}")
                 last_err = e
                 continue
         
@@ -182,7 +196,7 @@ class HttpClient:
                 )
                 return response
             except (requests.exceptions.ProxyError, requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
-                logger.warning(f"HEAD request failed using proxy {proxy}: {e}")
+                logger.warning(f"HEAD request failed using proxy {_redact_proxy(proxy)}: {e}")
                 last_err = e
                 continue
 

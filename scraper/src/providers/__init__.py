@@ -1,7 +1,7 @@
 """
 Udemy Course Finder — Provider Scrapers Registry
 
-Exports all 9 provider scrapers and provides a factory for instantiation.
+Exports all 10 provider scrapers and provides a factory for instantiation.
 """
 
 from src.providers.base import BaseScraper

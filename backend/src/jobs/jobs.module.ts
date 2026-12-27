@@ -2,7 +2,6 @@ import { Module } from '@nestjs/common';
 import { BullModule, getQueueToken } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { JobsService } from './jobs.service';
-import { NotificationsModule } from '../notifications/notifications.module';
 
 const isRedisDisabled = process.env.ENABLE_REDIS === 'false';
 
@@ -21,7 +20,6 @@ const mockQueue = {
 
 @Module({
   imports: [
-    NotificationsModule,
     ...(isRedisDisabled
       ? []
       : [

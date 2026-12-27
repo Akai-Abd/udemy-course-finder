@@ -20,7 +20,12 @@ from src.pipeline.normalizer import normalize_batch
 from src.pipeline.validator import validate_batch
 from src.pipeline.language_filter import filter_english
 from src.pipeline.deduplicator import deduplicate_batch
-from src.pipeline.store import store_courses, create_log_entry, update_provider_status
+from src.pipeline.store import (
+    store_courses,
+    count_new_courses,
+    create_log_entry,
+    update_provider_status,
+)
 from src.pipeline.expiry_validator import validate_active_courses
 from src.utils.logging import setup_logging, get_logger
 
@@ -178,6 +183,7 @@ class ScraperEngine:
             job_id=job_id,
             started_at=datetime.now(timezone.utc),
         )
+        new_count = 0
 
         try:
             logger.info(f"▶ Scraping {provider_name}...")
@@ -228,8 +234,9 @@ class ScraperEngine:
                 logger.info(f"  🔀 Deduped: {len(deduplicated)} unique")
 
                 # ─── Stage 6: Store ───
+                new_count = count_new_courses(self.db, deduplicated)
                 stored = store_courses(self.db, deduplicated, provider_name)
-                logger.info(f"  💾 Stored: {stored} courses")
+                logger.info(f"  💾 Stored: {stored} courses ({new_count} new)")
 
                 result.courses_accepted = stored
                 result.courses_rejected = result.courses_found - stored
@@ -250,7 +257,7 @@ class ScraperEngine:
 
         # Write log entry and update status
         try:
-            create_log_entry(self.db, result)
+            create_log_entry(self.db, result, new_courses_count=new_count if result.status == "SUCCESS" else 0)
             update_provider_status(self.db, provider_name, result.status)
         except Exception as e:
             logger.error(f"Failed to write result for {provider_name}: {e}")
@@ -306,10 +313,12 @@ class ScraperEngine:
             http_client.close()
 
     def _run_scheduler(self) -> None:
-        """Background thread: enqueue scrape-all jobs on a schedule."""
-        interval = self.config.scrape_interval_minutes * 60
+        """Background thread: enqueue scrape-all and validate-active-courses jobs."""
+        scrape_interval = self.config.scrape_interval_minutes * 60
+        validate_interval = self.config.validate_interval_minutes * 60
         logger.info(
-            f"⏰ Scheduler started: scrape-all every {self.config.scrape_interval_minutes} min"
+            f"⏰ Scheduler started: scrape-all every {self.config.scrape_interval_minutes} min, "
+            f"validate-active-courses every {self.config.validate_interval_minutes} min"
         )
 
         # Wait a bit before the first scheduled scrape to let things settle
@@ -317,15 +326,29 @@ class ScraperEngine:
         if self._shutdown_event.wait(initial_delay):
             return
 
-        while not self._shutdown_event.is_set():
-            try:
-                logger.info("⏰ Scheduler: enqueuing scrape-all job")
-                self.queue.enqueue_job("scrape-all", {})
-            except Exception as e:
-                logger.error(f"Scheduler failed to enqueue job: {e}")
+        next_scrape = time.monotonic()
+        next_validate = time.monotonic() + validate_interval
 
-            # Wait for the next interval
-            if self._shutdown_event.wait(interval):
+        while not self._shutdown_event.is_set():
+            now = time.monotonic()
+            if now >= next_scrape:
+                try:
+                    logger.info("⏰ Scheduler: enqueuing scrape-all job")
+                    self.queue.enqueue_job("scrape-all", {})
+                except Exception as e:
+                    logger.error(f"Scheduler failed to enqueue scrape-all: {e}")
+                next_scrape = now + scrape_interval
+
+            if now >= next_validate:
+                try:
+                    logger.info("⏰ Scheduler: enqueuing validate-active-courses job")
+                    self.queue.enqueue_job("validate-active-courses", {})
+                except Exception as e:
+                    logger.error(f"Scheduler failed to enqueue validate-active-courses: {e}")
+                next_validate = now + validate_interval
+
+            wait_seconds = max(1.0, min(next_scrape, next_validate) - time.monotonic())
+            if self._shutdown_event.wait(wait_seconds):
                 break
 
         logger.info("Scheduler stopped")

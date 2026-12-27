@@ -34,8 +34,7 @@ describe('CoursesService', () => {
     };
 
     embeddings = {
-      generateEmbedding: jest.fn().mockResolvedValue([]),
-      findSimilarCourses: jest.fn().mockResolvedValue([]),
+      generate: jest.fn().mockResolvedValue([0.1, 0.2, 0.3]),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -169,6 +168,105 @@ describe('CoursesService', () => {
       await service.getDashboardStats();
 
       expect(prisma.favorite.count).toHaveBeenCalledWith();
+    });
+  });
+
+  describe('semanticSearch', () => {
+    it('should not pass unused vector parameter to the count query', async () => {
+      prisma.$queryRawUnsafe = jest
+        .fn()
+        .mockResolvedValueOnce([{ course_id: 'c1', similarity: 0.9 }])
+        .mockResolvedValueOnce([{ count: BigInt(1) }]);
+      prisma.course.findMany = jest.fn().mockResolvedValue([
+        { id: 'c1', title: 'Vector Course', couponSources: [] },
+      ]);
+
+      const result = await service.semanticSearch({
+        query: 'machine learning',
+        page: 1,
+        limit: 10,
+      });
+
+      expect(result.total).toBe(1);
+      expect(result.data).toHaveLength(1);
+      expect(prisma.$queryRawUnsafe).toHaveBeenNthCalledWith(
+        2,
+        expect.not.stringContaining('$1'),
+      );
+      const countCallArgs = prisma.$queryRawUnsafe.mock.calls[1];
+      expect(countCallArgs).toHaveLength(1);
+    });
+  });
+
+  describe('exportCourses', () => {
+    it('should neutralize CSV formula characters and sanitize export type', async () => {
+      repository.findAll!.mockResolvedValue({
+        data: [
+          {
+            id: 'c1',
+            title: '=cmd|"/C calc"!A0',
+            udemyUrl: 'https://udemy.com/course/test',
+            instructor: '+Evil',
+            createdAt: new Date('2026-01-01T00:00:00.000Z'),
+            couponSources: [],
+          } as any,
+        ],
+        total: 1,
+        page: 1,
+        limit: 1000,
+        totalPages: 1,
+      });
+
+      const result = await service.exportCourses(
+        'csv',
+        'bad"\r\nX:1' as any,
+      );
+
+      expect(result.filename).toMatch(/^udemy-courses-all-\d+\.csv$/);
+      expect(result.data).toContain(`"'=cmd|""/C calc""!A0"`);
+      expect(result.data).toContain(`"'+Evil"`);
+    });
+  });
+
+  describe('reportExpired', () => {
+    it('should throw NotFoundException when course does not exist', async () => {
+      prisma.course.findUnique = jest.fn().mockResolvedValue(null);
+
+      await expect(
+        service.reportExpired('missing', 'ADMIN', 'u1'),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('should disable matching coupon source only when reporter is ADMIN', async () => {
+      prisma.course.findUnique = jest
+        .fn()
+        .mockResolvedValue({ id: 'c1', title: 'Test Course' });
+      prisma.couponSource = { updateMany: jest.fn().mockResolvedValue({}) };
+
+      const result = await service.reportExpired('c1', 'ADMIN', 'u1', 'p1');
+
+      expect(result.success).toBe(true);
+      expect(prisma.couponSource.updateMany).toHaveBeenCalledWith({
+        where: { courseId: 'c1', providerId: 'p1' },
+        data: { isActive: false },
+      });
+    });
+
+    it('should notify admins instead of deactivating immediately for regular users', async () => {
+      prisma.course.findUnique = jest
+        .fn()
+        .mockResolvedValue({ id: 'c1', title: 'Test Course' });
+      prisma.couponSource = { updateMany: jest.fn() };
+      prisma.user = {
+        findMany: jest.fn().mockResolvedValue([{ id: 'admin-1' }]),
+      };
+      prisma.notification = { createMany: jest.fn().mockResolvedValue({}) };
+
+      const result = await service.reportExpired('c1', 'USER', 'u1', 'p1');
+
+      expect(result.message).toContain('admin review');
+      expect(prisma.couponSource.updateMany).not.toHaveBeenCalled();
+      expect(prisma.notification.createMany).toHaveBeenCalled();
     });
   });
 });

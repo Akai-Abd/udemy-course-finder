@@ -165,3 +165,59 @@ class TestUpsertLogic:
         )
 
         assert course_a.udemy_url == course_b.udemy_url
+
+
+class TestSqliteAndProxyFixes:
+    """Regression tests for SQLite query rewriting, new-course counting, and proxy redaction."""
+
+    def test_prepare_sqlite_query_preserves_param_order_with_uuid(self):
+        from src.db import Database
+
+        query, params = Database._prepare_sqlite_query(
+            "INSERT INTO t (a, id, b) VALUES (%s, gen_random_uuid(), %s)",
+            ("first", "second"),
+        )
+        assert query == "INSERT INTO t (a, id, b) VALUES (?, ?, ?)"
+        assert params[0] == "first"
+        assert len(params[1]) == 36
+        assert params[2] == "second"
+
+    def test_execute_many_rewrites_now_for_sqlite(self, tmp_path):
+        from src.db import Database
+
+        db_file = tmp_path / "test.db"
+        db = Database(f"file:{db_file}")
+        db.connect()
+        db.execute("CREATE TABLE items (id TEXT PRIMARY KEY, updated_at TEXT)")
+        db.execute("INSERT INTO items (id, updated_at) VALUES (%s, 'old')", ("1",))
+
+        db.execute_many(
+            "UPDATE items SET updated_at = NOW() WHERE id = %s",
+            [("1",)],
+        )
+        row = db.execute_one("SELECT updated_at FROM items WHERE id = %s", ("1",))
+        assert row is not None
+        assert row["updated_at"] != "old"
+
+    def test_is_sqlite_does_not_match_postgres_password(self):
+        from src.db import Database
+
+        db = Database("postgresql://user:sqlitepass@localhost:5432/appdb")
+        assert db._is_sqlite is False
+
+    def test_count_new_courses_ignores_existing(self):
+        from src.pipeline.store import count_new_courses
+
+        fake_db = MagicMock()
+        fake_db.execute.return_value = [{"udemy_course_id": "existing-1"}]
+        courses = [
+            ScrapedCourse(title="Old", udemy_course_id="existing-1", udemy_url="https://udemy.com/course/old/"),
+            ScrapedCourse(title="New", udemy_course_id="new-2", udemy_url="https://udemy.com/course/new/"),
+        ]
+        assert count_new_courses(fake_db, courses) == 1
+
+    def test_redact_proxy_strips_credentials(self):
+        from src.utils.http_client import _redact_proxy
+
+        assert _redact_proxy("http://alice:secret@proxy.example.com:8080") == "http://proxy.example.com:8080"
+        assert _redact_proxy(None) == "direct"
