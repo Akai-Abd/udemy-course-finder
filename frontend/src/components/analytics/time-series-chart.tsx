@@ -99,7 +99,7 @@ export function TimeSeriesChart({
       xAxis: (
         <XAxis
           dataKey="formattedDate"
-          tick={{ fontSize: 10, fill: "var(--muted-foreground)", opacity: 0.6 }}
+          tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))", opacity: 0.85 }}
           tickLine={false}
           axisLine={false}
           dy={10}
@@ -107,7 +107,7 @@ export function TimeSeriesChart({
       ),
       yAxis: (
         <YAxis
-          tick={{ fontSize: 10, fill: "var(--muted-foreground)", opacity: 0.6 }}
+          tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))", opacity: 0.85 }}
           tickLine={false}
           axisLine={false}
           allowDecimals={false}
@@ -124,7 +124,7 @@ export function TimeSeriesChart({
       tooltip: (
         <RechartsTooltip
           content={<CustomTooltip />}
-          cursor={{ stroke: "var(--border)", strokeWidth: 1, strokeDasharray: "3 3" }}
+          cursor={{ stroke: "hsl(var(--border))", strokeWidth: 1, strokeDasharray: "3 3" }}
         />
       ),
       legend: (
@@ -203,7 +203,7 @@ export function TimeSeriesChart({
               name={dk.name || dk.key}
               stroke={dk.color}
               strokeWidth={3}
-              dot={{ r: 4, strokeWidth: 2, stroke: dk.color, fill: "var(--background)" }}
+              dot={{ r: 4, strokeWidth: 2, stroke: dk.color, fill: "hsl(var(--background))" }}
               activeDot={{ r: 6, strokeWidth: 2, stroke: "#fff", fill: dk.color }}
               style={{ filter: "url(#chart-glow)" }}
               animationDuration={1000}
@@ -247,7 +247,7 @@ export function TimeSeriesChart({
             strokeWidth={3}
             fill={`url(#gradient-area-${dk.key})`}
             stackId={stacked ? "stack" : undefined}
-            dot={{ r: 3, strokeWidth: 2, stroke: dk.color, fill: "var(--background)" }}
+            dot={{ r: 3, strokeWidth: 2, stroke: dk.color, fill: "hsl(var(--background))" }}
             activeDot={{ r: 5, strokeWidth: 2, stroke: "#fff", fill: dk.color }}
             style={{ filter: "url(#chart-glow)" }}
             animationDuration={1000}

@@ -119,7 +119,7 @@ class FreebiesGlobalScraper(BaseScraper):
             coupon_url=coupon_url,
             thumbnail_url=thumbnail_url,
             category=category,
-            language="English",
+            language=None,
         )
 
     def _get_coupon_from_detail(self, url: str) -> str:

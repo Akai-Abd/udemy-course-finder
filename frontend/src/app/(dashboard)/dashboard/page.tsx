@@ -33,16 +33,26 @@ export default function DashboardPage() {
     refetch: refetchStats,
   } = useCourseStats();
   const { data: providers, isLoading: providersLoading } = useProviders();
-  const { data: newestData, isLoading: newestLoading } = useCourses({
+  const {
+    data: newestData,
+    isLoading: newestLoading,
+    error: newestError,
+    refetch: refetchNewest,
+  } = useCourses({
     page: 1,
     limit: 5,
-    sort: "newest",
+    sortBy: "newest",
     expiryStatus: "active",
   });
-  const { data: expiringData } = useCourses({
+  const {
+    data: expiringData,
+    isLoading: expiringLoading,
+    error: expiringError,
+    refetch: refetchExpiring,
+  } = useCourses({
     page: 1,
     limit: 5,
-    sort: "expiring",
+    sortBy: "expiring_soon",
     expiryStatus: "active",
   });
   const { data: favorites } = useFavorites();
@@ -259,6 +269,21 @@ export default function DashboardPage() {
                   />
                 ))}
               </div>
+            ) : newestError ? (
+              <div className="flex flex-col items-center justify-center py-6 gap-2 text-center">
+                <AlertTriangle className="h-5 w-5 text-destructive" />
+                <p className="text-xs text-muted-foreground font-medium">
+                  Failed to load newest courses.
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() => refetchNewest()}
+                >
+                  Retry
+                </Button>
+              </div>
             ) : newestCourses.length === 0 ? (
               <p className="text-xs text-muted-foreground text-center py-6 font-medium">
                 No courses discovered yet. Scraper will fetch shortly.
@@ -287,11 +312,35 @@ export default function DashboardPage() {
               Expiring Coupons
             </CardTitle>
             <Button variant="ghost" size="sm" className="text-xs h-8 hover:bg-muted/60" asChild>
-              <Link href="/courses?sort=expiring">View all</Link>
+              <Link href="/courses?sortBy=expiring_soon">View all</Link>
             </Button>
           </CardHeader>
           <CardContent>
-            {expiringCourses.length === 0 ? (
+            {expiringLoading ? (
+              <div className="space-y-3">
+                {[...Array(3)].map((_, i) => (
+                  <div
+                    key={i}
+                    className="h-16 rounded-xl bg-muted animate-pulse"
+                  />
+                ))}
+              </div>
+            ) : expiringError ? (
+              <div className="flex flex-col items-center justify-center py-6 gap-2 text-center">
+                <AlertTriangle className="h-5 w-5 text-destructive" />
+                <p className="text-xs text-muted-foreground font-medium">
+                  Failed to load expiring coupons.
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() => refetchExpiring()}
+                >
+                  Retry
+                </Button>
+              </div>
+            ) : expiringCourses.length === 0 ? (
               <p className="text-xs text-muted-foreground text-center py-6 font-medium">
                 No coupons expiring soon. You are all caught up!
               </p>

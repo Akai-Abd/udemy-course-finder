@@ -164,36 +164,67 @@ def normalize_category(category: str | None) -> str | None:
     return best_match
 
 
-def detect_language(title: str, current_lang: str | None) -> str:
-    """Detect course language from title keywords and characters if not already specified."""
-    if current_lang and current_lang.strip() and current_lang.lower() not in ("unknown", "none"):
-        return current_lang
+def detect_language(title: str, current_lang: str | None) -> str | None:
+    """Detect course language from title keywords and characters.
 
-    german_words = {"für", "und", "der", "die", "das", "mit", "von", "ein", "eine", "nichtmuslime", "deutsch", "lernen", "kurs"}
-    spanish_words = {"para", "con", "del", "los", "las", "curso", "completo", "desde", "cero", "español"}
-    french_words = {"avec", "pour", "dans", "les", "des", "français", "apprendre"}
-    portuguese_words = {"para", "com", "curso", "completo", "português", "iniciantes"}
-
-    arabic_chars = re.compile(r"[\u0600-\u06FF]")
-    cyrillic_chars = re.compile(r"[\u0400-\u04FF]")
+    Returns the detected language when strong non-English signals are found
+    (even if a provider erroneously defaulted to English), preserves explicit
+    non-English labels, and returns None when English is not yet confirmed so
+    the downstream langdetect stage can inspect title + description.
+    """
+    normalized_lang = current_lang.strip() if current_lang else ""
+    if normalized_lang and normalized_lang.lower() not in ("unknown", "none", "english", "en", "eng", "n/a"):
+        return normalized_lang
 
     lower_title = title.lower() if title else ""
     words = set(re.findall(r"\b\w+\b", lower_title))
 
-    if arabic_chars.search(title or ""):
+    if re.search(r"[\u0600-\u06FF]", title or ""):
         return "Arabic"
-    if cyrillic_chars.search(title or ""):
+    if re.search(r"[\u0400-\u04FF]", title or ""):
         return "Russian"
-    if any(w in words for w in german_words) or any(c in lower_title for c in ["für", "ü", "ä", "ö"]):
+
+    german_strong = {"für", "nichtmuslime", "deutsch", "lernen", "kurs"}
+    german_stop = {"und", "der", "das", "mit", "von", "ein", "eine", "auf"}
+    if (
+        (words & german_strong)
+        or "ß" in lower_title
+        or any(c in lower_title for c in ("ä", "ö", "ü"))
+        or len(words & german_stop) >= 2
+    ):
         return "German"
-    if any(w in words for w in spanish_words) or any(c in lower_title for c in ["ñ", "á", "é", "í", "ó", "ú"]):
+
+    spanish_strong = {"español", "curso", "principiantes", "aprende", "maestría", "programación"}
+    spanish_stop = {"para", "con", "del", "los", "las", "completo", "desde", "cero", "una", "por"}
+    if (
+        (words & spanish_strong)
+        or "ñ" in lower_title
+        or len(words & spanish_stop) >= 2
+    ):
         return "Spanish"
-    if any(w in words for w in french_words) or any(c in lower_title for c in ["ç", "è", "à"]):
+
+    french_strong = {"français", "apprendre", "formation", "débutant", "débutants"}
+    french_stop = {"avec", "pour", "dans", "les", "des", "une"}
+    if (
+        (words & french_strong)
+        or "ç" in lower_title
+        or len(words & french_stop) >= 2
+    ):
         return "French"
-    if any(w in words for w in portuguese_words) or any(c in lower_title for c in ["ção", "ões"]):
+
+    portuguese_strong = {"português", "iniciantes", "aprenda"}
+    portuguese_stop = {"para", "com", "curso", "completo", "dos", "das"}
+    if (
+        (words & portuguese_strong)
+        or any(s in lower_title for s in ("ção", "ões"))
+        or len(words & portuguese_stop) >= 2
+    ):
         return "Portuguese"
 
-    return "English"
+    if normalized_lang.lower() in ("english", "en", "eng"):
+        return normalized_lang
+
+    return None
 
 
 def normalize_course(course: ScrapedCourse) -> ScrapedCourse:

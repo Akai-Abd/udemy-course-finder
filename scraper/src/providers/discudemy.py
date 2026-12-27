@@ -138,7 +138,7 @@ class DiscUdemyScraper(BaseScraper):
             coupon_url=coupon_url,
             thumbnail_url=thumbnail_url,
             category=category,
-            language="English",
+            language=None,
         )
 
     def _get_coupon_from_detail(self, detail_url: str) -> str:

@@ -244,7 +244,7 @@ export default function CourseDetailPage() {
                 </div>
               </div>
             )}
-            {course.rating && (
+            {course.rating != null && course.rating > 0 && (
               <div className="flex items-center gap-3">
                 <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-muted">
                   <Star className="h-4 w-4 fill-amber-500 text-amber-500" />

@@ -83,7 +83,10 @@ export function CourseCard({
 }: CourseCardProps) {
   const { timeLeft, isUrgent, isExpired } = useCountdown(course.expiresAt);
   const [imgError, setImgError] = useState(false);
-  const isHot = (course.rating && course.rating >= 4.5) || (course._count?.history && course._count.history >= 3);
+  const isHot = Boolean(
+    (course.rating != null && course.rating >= 4.5) ||
+      (course._count?.history != null && course._count.history >= 3)
+  );
   const reportExpired = useReportExpired();
 
   const handleGetCourse = (e: React.MouseEvent) => {
@@ -278,7 +281,7 @@ export function CourseCard({
         )}
 
         <div className="flex items-center gap-1.5 flex-wrap">
-          {course.rating && (
+          {course.rating != null && course.rating > 0 && (
             <div className="flex items-center gap-1 bg-amber-500/10 text-amber-500 border border-amber-500/10 px-1.5 py-0.5 rounded-md text-[10px] font-bold">
               <Star className="h-2.5 w-2.5 fill-amber-500 text-amber-500" />
               <span>{course.rating.toFixed(1)}</span>

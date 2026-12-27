@@ -23,6 +23,10 @@
 
 ### Bug Fixes
 
+- Add missing Prisma migration (`backend/prisma/migrations/20261227150000_add_notifications/migration.sql`) for `NotificationType`, `notifications`, `notification_preferences`, and `push_subscriptions` to fix `/notifications` HTTP 500 errors on migrated PostgreSQL databases
+- Fix dashboard `/courses` HTTP 400 errors by sending `sortBy: "newest"` and `sortBy: "expiring_soon"` (instead of `sort: "newest"` / `sort: "expiring"`), initializing `/courses` sort state from `?sortBy=`, and replacing silent empty-state fallbacks on Dashboard `Newest Additions` and `Expiring Coupons` cards with loading/error states and retry actions
+- Fix unreadable dark-mode SVG axis ticks, cursor stroke, and dot fills in `TimeSeriesChart` by wrapping raw HSL CSS variables in `hsl(var(...))`
+- Fix literal `0` badge/label rendering in `CourseCard` (`isHot` boolean coercion and `course.rating > 0` check) and course detail page (`course.rating > 0`), remove stale `(378)` label in `CourseFilters`, and scope/relabel the `/courses` hidden-count badge accurately as non-English or inactive courses
 - Fix `CoursesService.semanticSearch` COUNT query parameter mismatch on PostgreSQL (removed stray `vectorSql` argument)
 - Remove duplicate `triggerPythonScraper()` call in `ProvidersService.triggerScrape()`, remove fabricated `setTimeout`/`Math.random()` scraper logs/results, and wire `retryProvider()` to `enqueueScrapeJob()`
 - Serialize concurrent 401 token refreshes in `frontend/src/lib/api-client.ts` with a shared in-flight promise so dashboard loads do not hit the `/auth/refresh` throttle
@@ -32,6 +36,7 @@
 
 ### Scraper Engine & Database
 
+- Stop hardcoding `language="English"` across all 10 scraper providers (default to `None` when not explicitly provided) and harden `detect_language()` in `scraper/src/pipeline/normalizer.py` to detect strong non-English signals even on defaulted `"English"` labels while leaving unconfirmed titles as `None` for downstream `langdetect` filtering
 - Fix `Database.execute_many` in `scraper/src/db.py` to rewrite `NOW()` to `CURRENT_TIMESTAMP` for SQLite, fix left-to-right `gen_random_uuid()` parameter ordering, serialize `datetime` params to ISO strings on SQLite, and tighten `_is_sqlite` URL detection
 - Run the full validation, English language filter, and deduplication pipeline inside `scraper/run_all.py`
 - Share a single `Database` connection pool across worker threads in `scraper/run_all.py`, close scraper HTTP sessions, write `FAILED` log entries on provider exceptions, run bounded `validate_active_courses()` (configurable via `VALIDATE_ACTIVE_COURSES` and `VALIDATE_BATCH_SIZE`), support `--provider <name|id>`, and exit non-zero when all providers fail
@@ -52,7 +57,8 @@
 ### Testing & Verification
 
 - Add unit tests for `semanticSearch`, `exportCourses`, `reportExpired`, and refresh-token revocation (`backend`: 17 suites, 109 passed tests), including PG case-insensitive search, filtered semantic search, UTC `timeRange=today`, `EmbeddingsService` lazy gating, `validateEnv`, `HealthController`, `SettingsService`/`SettingsController` masking & allowlist, password-change revocation, and offline Redis honesty
-- Add regression tests for SQLite query rewriting, `NOW()` handling, `count_new_courses`, proxy credential redaction, SQLite placeholder-thumbnail `LIKE` matching, `NEW_COURSES` digest aggregation, `EXPIRING_SOON` deduplication, and `run_all.py` pooling/failure logging/validation/`--provider` targeting (`scraper`: 7 files, 113 passed tests)
+- Enable `forbidNonWhitelisted: true` in `backend/test/courses.e2e-spec.ts` and add regression tests for `sortBy=newest`/`sortBy=expiring_soon` and rejecting unknown `sort` param (`backend` E2E: 6 suites, 24 passed tests)
+- Add regression tests for SQLite query rewriting, `NOW()` handling, `count_new_courses`, proxy credential redaction, SQLite placeholder-thumbnail `LIKE` matching, `NEW_COURSES` digest aggregation, `EXPIRING_SOON` deduplication, `detect_language()` non-English title detection & `None` fallback, and `run_all.py` pooling/failure logging/validation/`--provider` targeting (`scraper`: 7 files, 115 passed tests)
 
 ## [1.0.6] - 2026-11-19
 

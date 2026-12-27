@@ -101,7 +101,7 @@ class CoursonScraper(BaseScraper):
                         category=coupon.get("primary_category"),
                         rating=rating,
                         instructor=instructor,
-                        language=coupon.get("language") or "English",
+                        language=coupon.get("language") or None,
                     ))
 
                 if len(page_coupons) < 30:

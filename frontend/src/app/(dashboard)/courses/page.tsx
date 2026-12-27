@@ -43,8 +43,14 @@ function CoursesContent() {
   const pathname = usePathname();
 
   const page = Number(searchParamsHook.get("page")) || 1;
+  const initialSortParam = searchParamsHook.get("sortBy");
+  const validSorts = ["newest", "rating", "expiring_soon", "alphabetical"];
+  const initialSort =
+    initialSortParam && validSorts.includes(initialSortParam)
+      ? initialSortParam
+      : "newest";
   const [searchInput, setSearchInput] = useState("");
-  const [sortBy, setSortBy] = useState<string>("newest");
+  const [sortBy, setSortBy] = useState<string>(initialSort);
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [categoryId, setCategoryId] = useState<string | undefined>(undefined);
   const [providerId, setProviderId] = useState<string | undefined>(undefined);
@@ -141,8 +147,14 @@ function CoursesContent() {
   }, [displayData?.data, hideClicked, clickedIds]);
 
   const totalInDb = analytics?.totalCourses;
-  const nonEnglishCount =
-    totalInDb && displayData?.total !== undefined && expiryStatus === "active" && !isSearching
+  const hiddenCount =
+    totalInDb &&
+    displayData?.total !== undefined &&
+    expiryStatus === "active" &&
+    !isSearching &&
+    !categoryId &&
+    !providerId &&
+    timeRange === "all"
       ? totalInDb - displayData.total
       : null;
 
@@ -338,10 +350,10 @@ function CoursesContent() {
             </span>
           )}
           {language === "English" &&
-            nonEnglishCount !== null &&
-            nonEnglishCount > 0 && (
+            hiddenCount !== null &&
+            hiddenCount > 0 && (
               <span className="text-[11px] font-extrabold text-indigo-400 bg-indigo-500/10 px-2 py-0.5 rounded-md border border-indigo-500/20">
-                {nonEnglishCount} Non-English courses hidden ({totalInDb} total in database)
+                {hiddenCount} non-English or inactive courses hidden ({totalInDb} total in database)
               </span>
             )}
           {isSearching && (

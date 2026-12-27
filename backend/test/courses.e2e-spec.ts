@@ -63,7 +63,12 @@ describe('Courses (e2e)', () => {
 
     app = moduleFixture.createNestApplication();
     app.useGlobalPipes(
-      new ValidationPipe({ whitelist: true, transform: true }),
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+        transformOptions: { enableImplicitConversion: true },
+      }),
     );
     await app.init();
 
@@ -94,6 +99,25 @@ describe('Courses (e2e)', () => {
         .get('/courses')
         .set('Authorization', `Bearer ${authToken}`)
         .expect(200);
+    });
+
+    it('should accept sortBy=newest and sortBy=expiring_soon', async () => {
+      await request(app.getHttpServer())
+        .get('/courses?page=1&limit=5&sortBy=newest&expiryStatus=active')
+        .set('Authorization', `Bearer ${authToken}`)
+        .expect(200);
+
+      await request(app.getHttpServer())
+        .get('/courses?page=1&limit=5&sortBy=expiring_soon&expiryStatus=active')
+        .set('Authorization', `Bearer ${authToken}`)
+        .expect(200);
+    });
+
+    it('should reject unknown sort query parameter with 400', () => {
+      return request(app.getHttpServer())
+        .get('/courses?page=1&limit=5&sort=newest&expiryStatus=active')
+        .set('Authorization', `Bearer ${authToken}`)
+        .expect(400);
     });
   });
 

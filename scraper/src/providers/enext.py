@@ -116,12 +116,12 @@ class EnextScraper(BaseScraper):
 
         # Category and Language from .course-icon
         category = None
-        language = "English"
+        language = None
         icon_div = item.select_one(".course-icon")
         if icon_div:
             text = icon_div.get_text(strip=True)
             parts = [p.strip() for p in text.split("|")]
-            if len(parts) >= 1:
+            if len(parts) >= 1 and parts[0]:
                 language = parts[0]
             if len(parts) >= 2:
                 category = parts[1]
@@ -182,7 +182,7 @@ class EnextScraper(BaseScraper):
                     title=title,
                     udemy_url=href,
                     coupon_url=href,
-                    language="English",
+                    language=None,
                 ))
 
         return courses

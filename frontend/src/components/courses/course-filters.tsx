@@ -99,7 +99,7 @@ export function CourseFilters({
 
   if (language !== "English") {
     activeFilters.push({
-      label: language === "all" ? "All Languages (378)" : `Language: ${language}`,
+      label: language === "all" ? "All Languages" : `Language: ${language}`,
       onRemove: () => onLanguageChange("English"),
     });
   }

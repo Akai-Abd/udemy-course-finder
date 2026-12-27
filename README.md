@@ -418,10 +418,10 @@ cd backend && npm test
 # Backend unit tests with coverage
 cd backend && npm run test:cov
 
-# Backend E2E tests (6 test suites, 22 tests)
+# Backend E2E tests (6 test suites, 24 tests)
 cd backend && npm run test:e2e
 
-# Scraper tests (7 test files, 113 tests)
+# Scraper tests (7 test files, 115 tests)
 cd scraper && python -m pytest tests/ -v
 
 # Frontend type check & lint

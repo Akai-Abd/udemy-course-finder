@@ -93,6 +93,24 @@ class TestNormalizeCourse:
         result = normalize_course(course)
         assert result.rating is None
 
+    def test_detects_spanish_title_even_when_defaulted_to_english(self):
+        course = ScrapedCourse(
+            title="Curso Completo de Python desde Cero",
+            udemy_url="https://www.udemy.com/course/python-es/",
+            language="English",
+        )
+        result = normalize_course(course)
+        assert result.language == "Spanish"
+
+    def test_leaves_unconfirmed_english_language_as_none_for_langdetect(self):
+        course = ScrapedCourse(
+            title="Don't Die in Production: Incident Response",
+            udemy_url="https://www.udemy.com/course/incident-response/",
+            language=None,
+        )
+        result = normalize_course(course)
+        assert result.language is None
+
 
 # ─── Validator Tests ───
 

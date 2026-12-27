@@ -69,7 +69,7 @@ class RealDiscountScraper(BaseScraper):
                         thumbnail_url=item.get("image"),
                         category=item.get("category"),
                         rating=rating,
-                        language=item.get("language") or "English",
+                        language=item.get("language") or None,
                     ))
                 except Exception as e:
                     self.logger.debug(f"Failed to parse item: {e}")

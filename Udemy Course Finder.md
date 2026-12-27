@@ -693,15 +693,15 @@ On first startup, `prisma db seed` creates:
 - `history.service.spec.ts` — User browsing history actions & tracking
 - `favorites.service.spec.ts` — User favorites CRUD operations
 
-**Backend E2E Tests (6 test suites, 22 passed tests):**
+**Backend E2E Tests (6 test suites, 24 passed tests):**
 - `app.e2e-spec.ts` — App bootstrap & API health check
 - `auth.e2e-spec.ts` — Login, register, token refresh, and logout blacklist
-- `courses.e2e-spec.ts` — Course catalog listing, search, filtering, and expiry reporting
+- `courses.e2e-spec.ts` — Course catalog listing, search, filtering, `sortBy` validation, and expiry reporting
 - `favorites.e2e-spec.ts` — Favorites add, list, and removal CRUD
 - `history.e2e-spec.ts` — History recording (VIEWED/CLICKED/ENROLLED) & clear
 - `providers.e2e-spec.ts` — Provider management, listing, and scrape triggers
 
-**Scraper Tests (7 test files, 113 passed tests):**
+**Scraper Tests (7 test files, 115 passed tests):**
 - `test_pipeline.py` — Full pipeline integration
 - `test_providers.py` — Provider scraper classes
 - `test_url_parser.py` — URL parsing + course ID extraction
@@ -771,7 +771,7 @@ udemy-course-finder/
 │   │   ├── schema.sqlite.prisma    # SQLite schema (local dev)
 │   │   ├── seed.ts                 # Seed: admin, 10 providers, 13 categories, 10 courses
 │   │   └── migrations/             # Prisma migrations
-│   ├── test/                       # E2E test suites (6 spec files, 22 passed tests)
+│   ├── test/                       # E2E test suites (6 spec files, 24 passed tests)
 │   │   ├── app.e2e-spec.ts
 │   │   ├── auth.e2e-spec.ts
 │   │   ├── courses.e2e-spec.ts
@@ -971,7 +971,7 @@ The scraper supports rotating HTTP proxies:
 | Semantic Search (pgvector) | ✅ Complete | HuggingFace all-MiniLM-L6-v2 embeddings |
 | Course Export (CSV/JSON) | ✅ Complete | All courses or favorites |
 | Enrolled / Click Tracking | ✅ Complete | Visual `OPENED` tags, `Hide Opened` toolbar toggle, optimistic local history updates |
-| Test Suites | ✅ Complete | 17 unit specs (109 passed tests), 6 E2E specs (22 passed tests), 7 pytest files (113 passed tests) |
+| Test Suites | ✅ Complete | 17 unit specs (109 passed tests), 6 E2E specs (24 passed tests), 7 pytest files (115 passed tests) |
 | SQLite Standalone Mode | ✅ Complete | `ENABLE_REDIS=false` for local dev without Docker |
 
 ### 16.2 Known Issues / Technical Debt
@@ -983,6 +983,8 @@ The scraper supports rotating HTTP proxies:
 | Scraper path resolution | Resolved | `jobs.service.ts` uses multi-candidate dynamic path search (`process.cwd()`, `__dirname`, etc.) |
 | Scraper automation CI/CD | Resolved | Added `.github/workflows/scrape.yml` automated 12-hour cron workflow with Python 3.12 |
 | Deployment strategies | Resolved | Documented complete architectures in `Free Deployment Strategy` and `Deployment Strategy` |
+| Prisma notification migration | Resolved | Added `20261227150000_add_notifications` migration creating `NotificationType`, `notifications`, `notification_preferences`, and `push_subscriptions` |
+| Existing misclassified course language rows | Open | Historical courses already stored with `language = 'English'` before the scraper language fix require a one-time backfill/re-scrape to reclassify |
 
 ### 16.3 Deployment Architecture (Zero-Cost Cloud Deployment)
 
