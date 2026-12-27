@@ -154,7 +154,7 @@ Frontend fetches via REST API
 | Platform | Chromium (Chrome, Edge, Brave) & Firefox | Manifest V3 |
 | Extension APIs | `chrome.tabs`, `chrome.storage`, `chrome.scripting` | — |
 | Automation | 1-click batch enrollment & multi-tab opening | Vanilla JS + HTML5 |
-| Host Permissions | `https://www.udemy.com/*`, `http://localhost:4000/*`, `http://localhost:4001/*` | — |
+| Host Permissions | `https://www.udemy.com/*`, `http://localhost:4000/*`, `http://localhost:4001/*`, `http://127.0.0.1:4000/*` + `optional_host_permissions` (`https://*/*`, `http://*/*`) | — |
 
 ### 3.6 CI/CD & Automation
 
@@ -270,7 +270,8 @@ Setting (standalone key-value)
 ## 6. REST API Specification
 
 **Base URL:** `http://localhost:4000` (dev) / `http://localhost:4001` (Docker)  
-**Swagger Docs:** `/api`  
+**Health Check:** `GET /health` (public — pings database; returns `200` with status/uptime or `503` when DB is unreachable)  
+**Swagger Docs:** `/api` (enabled in non-production by default; gated in production behind `ENABLE_SWAGGER=true`)  
 **CORS:** Enforces strict `CORS_ORIGIN` allowlist in production and permits all origins in development (`!origin || allowedOrigins.includes(origin) || NODE_ENV !== 'production'`)
 
 ### 6.1 Auth (`/auth`)
@@ -279,9 +280,9 @@ Setting (standalone key-value)
 |--------|------|------|-------------|
 | `POST` | `/auth/login` | Public | Login with email/password → accessToken + refreshToken |
 | `POST` | `/auth/register` | Public | Register new user |
-| `POST` | `/auth/refresh` | Public | Refresh expired access token |
+| `POST` | `/auth/refresh` | Public | Refresh expired access token (rotates and blacklists prior JTI) |
 | `POST` | `/auth/logout` | JWT | Logout + blacklist session JTI (access + refresh TTL) |
-| `PATCH` | `/auth/password` | JWT | Change password (current + new) |
+| `PATCH` | `/auth/password` | JWT | Change password and revoke all prior user tokens (`iat <= revokedAt`) |
 
 ### 6.2 Courses (`/courses`)
 
@@ -366,8 +367,8 @@ The scraper engine supports two execution modes:
 
 2. **Standalone Runner (`run_all.py`)**:
    - Direct Python execution without requiring Redis or BullMQ
-   - Concurrent parallel scraping across all 10 providers using `ThreadPoolExecutor(max_workers=5)` for 5x–10x faster execution
-   - Thread-safe persistence with SQLite busy timeout protection (`timeout=30.0`) and PostgreSQL DSN URL connection pooling
+   - Concurrent parallel scraping across all 10 providers using `ThreadPoolExecutor(max_workers=5)` with a **single shared `Database` pool** (`min_connections=1`, `max_connections=max(2, max_workers)`) and `scraper.close()` cleanup
+   - Writes `FAILED` log entries (in addition to updating `last_status`) when a provider raises, runs a bounded `validate_active_courses()` pass unless `VALIDATE_ACTIVE_COURSES=false`, and exits with code `1` if every provider fails
    - Invoked directly from CLI (`python scraper/run_all.py`), auto-triggered every 30m by NestJS `jobs.service.ts` in standalone mode (`ENABLE_REDIS=false`), or executed via automated 12-hour cron workflow in GitHub Actions (`.github/workflows/scrape.yml`)
 
 ### 7.2 Job Types
@@ -498,10 +499,10 @@ class ScrapedCourse:
 ### 8.3 Browser Extension Assistant (`extension/`)
 
 - **Cross-Browser Support:** Manifest V3 extension compatible with Google Chrome, Brave, Microsoft Edge, and Mozilla Firefox
-- **Active Session Reuse:** Leverages the user's active `udemy.com` browser session directly—no user credentials or API tokens stored
-- **1-Click Auto-Enroll All:** Automatically opens coupon tabs in the background, triggers 100% free coupon redemption, and closes tabs upon successful enrollment
-- **Batch Tab Launcher:** Opens up to 15 untouched course links at once in background tabs
-- **Live Local/Cloud Sync:** Syncs freshly discovered coupons directly with local (`localhost:4000`) or cloud-deployed API instances
+- **Active Session Reuse & Token Refresh:** Uses the browser's active `udemy.com` session for enrollment and stores JWT `accessToken`/`refreshToken` locally with automatic refresh on `401`
+- **Safe 1-Click Auto-Enroll All:** Waits for tab load, polls buy-box hydration, verifies a Free / 100%-off signal (failing closed if ambiguous or expired), clicks enroll, syncs `ENROLLED` to `POST /history`, and closes tabs
+- **Batch Tab Launcher:** Opens up to 15 untouched course links at once in background tabs and logs `CLICKED` history
+- **Live Local/Cloud Sync:** Supports default localhost origins plus custom HTTPS/HTTP deployments requested on demand via `optional_host_permissions`
 
 ---
 
@@ -627,6 +628,8 @@ cd frontend && npm install && npm run dev
 | `SCRAPE_INTERVAL_MINUTES` | No | `30` | Auto-scrape frequency |
 | `SCRAPE_DELAY_SECONDS` | No | `2` | Delay between HTTP requests |
 | `VALIDATE_URLS` | No | `true` | Enable URL validation |
+| `VALIDATE_ACTIVE_COURSES` | No | `true` | Run expiry validation after standalone `run_all.py` |
+| `VALIDATE_BATCH_SIZE` | No | `50` | Max active coupon sources checked per validation pass |
 | `VALIDATE_INTERVAL_MINUTES` | No | `60` | Coupon URL validation frequency (minutes) |
 | `LOG_LEVEL` | No | `INFO` | Python logging level |
 | `MAX_RETRIES` | No | `3` | HTTP retry count |
@@ -635,6 +638,9 @@ cd frontend && npm install && npm run dev
 | `BACKEND_PORT` | No | `4000` | API server port |
 | `NODE_ENV` | No | `development` | `development` for pretty logs, `production` for JSON |
 | `ENABLE_REDIS` | No | — | Set to `false` for standalone SQLite mode (disables BullMQ) |
+| `ENABLE_SEMANTIC_SEARCH` | No | auto | Lazy-load local MiniLM embeddings (`false` in SQLite mode by default, `true` on PostgreSQL) |
+| `ENABLE_SWAGGER` | No | `false` (prod) | Set to `true` to expose `/api` Swagger UI when `NODE_ENV=production` |
+| `SCRAPER_PYTHON_BIN` | No | `python3` | Python executable path for standalone `JobsService` fallback |
 | **Frontend** ||||
 | `NEXT_PUBLIC_API_URL` | No | `http://localhost:4000` | Backend API URL |
 
@@ -647,7 +653,7 @@ On first startup, `prisma db seed` creates:
 | Entity | Count | Details |
 |--------|-------|---------|
 | Admin User | 1 | `admin@localhost.local` with ADMIN role |
-| Providers | 10 | All enabled, with initial SUCCESS log entries |
+| Providers | 10 | All enabled; new providers start `IDLE`, existing live `lastStatus`/`lastRunAt` are preserved on re-seed |
 | Categories | 13 | Matching Udemy's official categories |
 | Sample Courses | 10 | Across 4 categories, each with a coupon source (5-day expiry) |
 
@@ -668,16 +674,20 @@ On first startup, `prisma db seed` creates:
 
 ### 13.1 Test File Inventory
 
-**Backend Unit Tests (13 test suites, 89 passed tests):**
+**Backend Unit Tests (17 test suites, 109 passed tests):**
 - `analytics.service.spec.ts` — Analytics calculation & time-series overview
 - `providers.repository.spec.ts` — Provider repository data access
-- `auth.service.spec.ts` — User authentication, JWT issuance & verification
-- `jobs.service.spec.ts` — Scraper job scheduling, BullMQ queue & standalone runner
+- `auth.service.spec.ts` — User authentication, JWT rotation, password-change revocation & blacklist
+- `config.module.spec.ts` — Startup environment validation
+- `health.controller.spec.ts` — `/health` DB liveness check (200/503)
+- `jobs.service.spec.ts` — Scraper job scheduling, BullMQ queue & honest offline Redis handling
 - `providers.service.spec.ts` — Provider status management & health checks
-- `courses.repository.spec.ts` — Course queries, time-range filtering & expiry status
+- `courses.repository.spec.ts` — Course queries, PG case-insensitive search, UTC `today` filter & expiry status
 - `jwt-auth.guard.spec.ts` — JWT guard authentication & @Public() decorator bypass
 - `global-exception.filter.spec.ts` — Global exception filter & error response formatting
-- `courses.service.spec.ts` — Course business logic & coupon expiry reporting
+- `courses.service.spec.ts` — Course business logic, filtered semantic search, CSV export & coupon expiry reporting
+- `embeddings.service.spec.ts` — Embedding feature-flag gating and lazy initialization
+- `settings.service.spec.ts` — Settings allowlist validation & proxy credential masking/preservation
 - `users.service.spec.ts` — User role administration & user management
 - `auth.controller.spec.ts` — Auth controller endpoints & DTO validation
 - `history.service.spec.ts` — User browsing history actions & tracking
@@ -691,13 +701,14 @@ On first startup, `prisma db seed` creates:
 - `history.e2e-spec.ts` — History recording (VIEWED/CLICKED/ENROLLED) & clear
 - `providers.e2e-spec.ts` — Provider management, listing, and scrape triggers
 
-**Scraper Tests:**
+**Scraper Tests (7 test files, 113 passed tests):**
 - `test_pipeline.py` — Full pipeline integration
 - `test_providers.py` — Provider scraper classes
 - `test_url_parser.py` — URL parsing + course ID extraction
 - `test_language_filter.py` — Language detection filter
 - `test_expiry_validator.py` — Coupon URL validation
-- `test_store.py` — Database upsert logic
+- `test_store.py` — Database upsert logic & SQLite thumbnail placeholder guard
+- `test_run_all.py` — Standalone runner shared DB pooling, failure logging, expiry validation & exit behavior
 
 ---
 
@@ -707,6 +718,7 @@ On first startup, `prisma db seed` creates:
 udemy-course-finder/
 ├── .github/                        # CI/CD workflows
 │   └── workflows/
+│       ├── ci.yml                  # Push/PR CI checks (backend, scraper, frontend)
 │       └── scrape.yml              # 12-hour automated course scraper cron (GitHub Actions)
 ├── backend/                        # NestJS API server
 │   ├── src/
@@ -959,7 +971,7 @@ The scraper supports rotating HTTP proxies:
 | Semantic Search (pgvector) | ✅ Complete | HuggingFace all-MiniLM-L6-v2 embeddings |
 | Course Export (CSV/JSON) | ✅ Complete | All courses or favorites |
 | Enrolled / Click Tracking | ✅ Complete | Visual `OPENED` tags, `Hide Opened` toolbar toggle, optimistic local history updates |
-| Test Suites | ✅ Complete | 13 unit specs (89 passed tests), 6 E2E specs (22 passed tests), 6 pytest files (106 passed tests) |
+| Test Suites | ✅ Complete | 17 unit specs (109 passed tests), 6 E2E specs (22 passed tests), 7 pytest files (113 passed tests) |
 | SQLite Standalone Mode | ✅ Complete | `ENABLE_REDIS=false` for local dev without Docker |
 
 ### 16.2 Known Issues / Technical Debt

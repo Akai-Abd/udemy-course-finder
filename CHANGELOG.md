@@ -12,6 +12,14 @@
 - Neutralize CSV formula injection (`=`, `+`, `-`, `@`, `\t`, `\r`) and validate `format`/`type` export params via `ExportCoursesDto`
 - Redact proxy credentials from warning logs in `scraper/src/utils/http_client.py`
 - Scope `POST /courses/:id/report-expired` so admins immediately deactivate matching coupon sources while regular users submit an admin notification for review
+- Replace `eval('import("@huggingface/transformers")')` in `EmbeddingsService` with native dynamic `import('@huggingface/transformers')`, gate embeddings via `ENABLE_SEMANTIC_SEARCH` (auto-disabled in SQLite mode), and lazy-load the MiniLM model on first use
+- Apply `mode: 'insensitive'` for PostgreSQL keyword search and use UTC start-of-day for `timeRange=today` in `CoursesRepository`
+- Forward `categoryId`, `providerId`, `language`, `expiryStatus`, and `timeRange` filters (and matching `COUNT(*)`) in `CoursesService.semanticSearch`
+- Preserve live provider `lastStatus` and `lastRunAt` during `backend/prisma/seed.ts` upsert updates (new providers initialize as `IDLE`)
+- Blacklist rotated refresh token JTIs in `AuthService.refreshTokens` and revoke all prior user tokens (`iat <= revokedAt`) on password change via `TokenBlacklistService.revokeUserTokens`
+- Close Redis clients cleanly in `TokenBlacklistService.onModuleDestroy` and `RedisCacheService.onModuleDestroy`, log Redis blacklist lookup errors, and bypass local L1 `memoryCache` when Redis is connected
+- Validate `SettingsController` keys against an allowlist (`proxies`) with `UpdateSettingDto`, mask stored proxy credentials on `GET /settings/proxies`, and preserve existing credentials when saving masked lines
+- Add public `GET /health` endpoint with database ping (`200`/`503`), startup env validation (`validateEnv`), production Swagger gating (`ENABLE_SWAGGER=true`), and non-root users in `backend/Dockerfile` (`node`) and `scraper/Dockerfile` (`scraper`)
 
 ### Bug Fixes
 
@@ -19,14 +27,21 @@
 - Remove duplicate `triggerPythonScraper()` call in `ProvidersService.triggerScrape()`, remove fabricated `setTimeout`/`Math.random()` scraper logs/results, and wire `retryProvider()` to `enqueueScrapeJob()`
 - Serialize concurrent 401 token refreshes in `frontend/src/lib/api-client.ts` with a shared in-flight promise so dashboard loads do not hit the `/auth/refresh` throttle
 - Add sign-in/sign-out UI and `Authorization: Bearer` headers to the browser extension (`extension/popup.html`, `extension/popup.js`) and cap history fetch to `limit=100`
+- Upgrade browser extension with `optional_host_permissions` for deployed HTTPS/HTTP APIs, `refreshToken` rotation on `401`, Free / 100%-off verification before auto-enroll (fail-closed), and `ENROLLED`/`CLICKED` sync to `POST /history`
 - Display the signed-in user's real email and role (decoded from JWT) on the Settings page and hide admin-only controls from regular users
 
 ### Scraper Engine & Database
 
 - Fix `Database.execute_many` in `scraper/src/db.py` to rewrite `NOW()` to `CURRENT_TIMESTAMP` for SQLite, fix left-to-right `gen_random_uuid()` parameter ordering, serialize `datetime` params to ISO strings on SQLite, and tighten `_is_sqlite` URL detection
 - Run the full validation, English language filter, and deduplication pipeline inside `scraper/run_all.py`
+- Share a single `Database` connection pool across worker threads in `scraper/run_all.py`, close scraper HTTP sessions, write `FAILED` log entries on provider exceptions, run bounded `validate_active_courses()` (configurable via `VALIDATE_ACTIVE_COURSES` and `VALIDATE_BATCH_SIZE`), support `--provider <name|id>`, and exit non-zero when all providers fail
+- Pass `--provider` from `JobsService.triggerPythonScraper()`, honor `SCRAPER_PYTHON_BIN`, log bounded `stderr`, and return honest errors/statuses (`503` / `unavailable`) when Redis is offline
+- Replace the simulated `800ms` proxy test delay on Settings page with an instant **Validate Syntax** check
+- Add GitHub Actions CI workflow (`.github/workflows/ci.yml`) running backend Jest unit + E2E + build, scraper pytest, and frontend `tsc` + `eslint` + build on push/PR
+- Update `TokenBlacklistService` mocks in backend E2E suites (`auth`, `courses`, `favorites`, `history`, `providers`) with `revokeUserTokens` and `isUserTokenRevoked` (6 suites, 22 passed tests)
 - Schedule `validate-active-courses` from Python's scheduler thread in `scraper/src/main.py` and remove dead BullMQ repeatable scheduling from `JobsService.onModuleInit()`
 - Track truly new course IDs via `count_new_courses()` in `scraper/src/pipeline/store.py` so notifications are only sent for newly discovered courses
+- Aggregate `NEW_COURSES` notifications into one digest per scrape cycle via `notify_new_courses_digest()` in both `scraper/run_all.py` and `scraper/src/main.py`, wire deduplicated `EXPIRING_SOON` alerts for favorited courses (within 6h), and note on Settings that browser push delivery is not enabled
 
 ### Refactoring & Chores
 
@@ -36,8 +51,8 @@
 
 ### Testing & Verification
 
-- Add unit tests for `semanticSearch`, `exportCourses`, `reportExpired`, and refresh-token revocation (`backend`: 13 suites, 89 passed tests)
-- Add regression tests for SQLite query rewriting, `NOW()` handling, `count_new_courses`, and proxy credential redaction (`scraper`: 6 files, 106 passed tests)
+- Add unit tests for `semanticSearch`, `exportCourses`, `reportExpired`, and refresh-token revocation (`backend`: 17 suites, 109 passed tests), including PG case-insensitive search, filtered semantic search, UTC `timeRange=today`, `EmbeddingsService` lazy gating, `validateEnv`, `HealthController`, `SettingsService`/`SettingsController` masking & allowlist, password-change revocation, and offline Redis honesty
+- Add regression tests for SQLite query rewriting, `NOW()` handling, `count_new_courses`, proxy credential redaction, SQLite placeholder-thumbnail `LIKE` matching, `NEW_COURSES` digest aggregation, `EXPIRING_SOON` deduplication, and `run_all.py` pooling/failure logging/validation/`--provider` targeting (`scraper`: 7 files, 113 passed tests)
 
 ## [1.0.6] - 2026-11-19
 

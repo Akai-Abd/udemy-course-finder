@@ -412,7 +412,7 @@ python -m src.main
 <summary><b>Click to view Testing commands</b></summary>
 
 ```bash
-# Backend unit tests (13 test suites, 89 tests)
+# Backend unit tests (17 test suites, 109 tests)
 cd backend && npm test
 
 # Backend unit tests with coverage
@@ -421,7 +421,7 @@ cd backend && npm run test:cov
 # Backend E2E tests (6 test suites, 22 tests)
 cd backend && npm run test:e2e
 
-# Scraper tests (6 test files, 106 tests)
+# Scraper tests (7 test files, 113 tests)
 cd scraper && python -m pytest tests/ -v
 
 # Frontend type check & lint
@@ -437,6 +437,7 @@ cd frontend && npx tsc --noEmit && npm run lint
 udemy-course-finder/
 ├── .github/                  # CI/CD workflows
 │   └── workflows/
+│       ├── ci.yml            # Push/PR CI (backend unit+E2E+build, scraper pytest, frontend tsc+lint+build)
 │       └── scrape.yml        # 12-hour automated course scraper cron (GitHub Actions)
 ├── backend/                  # NestJS API server
 │   ├── src/
@@ -451,7 +452,8 @@ udemy-course-finder/
 │   │   ├── embeddings/       # HuggingFace vector embeddings
 │   │   ├── notifications/    # In-app notification system
 │   │   ├── users/            # Admin user management (RBAC)
-│   │   ├── settings/         # App settings
+│   │   ├── settings/         # App settings (allowlisted keys, credential masking)
+│   │   ├── health/           # Public /health liveness + database ping endpoint
 │   │   └── common/           # Guards, filters, decorators, cache
 │   ├── prisma/               # Schema (PostgreSQL + SQLite), migrations, seed
 │   └── test/                 # E2E test suites (6 test specs)
@@ -508,6 +510,11 @@ Key configuration (see `.env.example` for all options):
 | `JWT_REFRESH_SECRET` | Refresh token signing key | *(must change)* |
 | `SCRAPE_INTERVAL_MINUTES` | Auto-scrape frequency | `30` |
 | `SCRAPE_DELAY_SECONDS` | Delay between HTTP requests | `2` |
+| `VALIDATE_ACTIVE_COURSES` | Run expiry validation after standalone `run_all.py` | `true` |
+| `VALIDATE_BATCH_SIZE` | Max active coupons checked per validation pass | `50` |
+| `ENABLE_SEMANTIC_SEARCH` | Enable local MiniLM embeddings (`false` in SQLite mode by default) | auto (PG: `true`, SQLite: `false`) |
+| `ENABLE_SWAGGER` | Expose `/api` Swagger docs when `NODE_ENV=production` | `false` in prod |
+| `SCRAPER_PYTHON_BIN` | Python binary used by standalone `JobsService` fallback | `python3` |
 | `NEXT_PUBLIC_API_URL` | Frontend → Backend URL | `http://localhost:4001` |
 | `DEFAULT_ADMIN_EMAIL` | Initial admin email | `admin@localhost.local` |
 | `DEFAULT_ADMIN_PASSWORD` | Initial admin password | `ChangeMe123!` |
