@@ -1,5 +1,8 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { NotFoundException } from '@nestjs/common';
+import {
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ProvidersService } from './providers.service';
 import { ProvidersRepository } from './providers.repository';
 import { JobsService } from '../jobs/jobs.service';
@@ -117,6 +120,27 @@ describe('ProvidersService', () => {
 
       expect(result.jobId).toBe('job-1');
       expect(jobsService.enqueueScrapeJob).toHaveBeenCalledWith(undefined);
+    });
+
+    it('should fail with 503 without marking providers RUNNING when enqueueScrapeJob throws', async () => {
+      jobsService.enqueueScrapeJob!.mockRejectedValue(
+        new ServiceUnavailableException('Scraper unavailable'),
+      );
+
+      await expect(service.triggerScrape()).rejects.toThrow(
+        ServiceUnavailableException,
+      );
+      expect(repository.update).not.toHaveBeenCalled();
+      expect(repository.createLog).not.toHaveBeenCalled();
+    });
+
+    it('should throw 404 before enqueueing scrape for unknown provider', async () => {
+      repository.findById!.mockResolvedValue(null);
+
+      await expect(service.triggerScrape('missing')).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(jobsService.enqueueScrapeJob).not.toHaveBeenCalled();
     });
   });
 

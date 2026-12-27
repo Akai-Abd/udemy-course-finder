@@ -412,7 +412,7 @@ python -m src.main
 <summary><b>Click to view Testing commands</b></summary>
 
 ```bash
-# Backend unit tests (17 test suites, 113 tests)
+# Backend unit tests (17 test suites, 119 tests)
 cd backend && npm test
 
 # Backend unit tests with coverage

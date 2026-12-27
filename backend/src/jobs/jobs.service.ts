@@ -9,9 +9,11 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { ConfigService } from '@nestjs/config';
 
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
+import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
 export class JobsService implements OnModuleInit, OnModuleDestroy {
@@ -22,26 +24,84 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
   constructor(
     @InjectQueue('scrape-queue') private readonly scrapeQueue: Queue,
     private readonly configService: ConfigService,
+    private readonly prisma: PrismaService,
   ) {
     this.scrapeQueue?.on?.('error', () => {
       // Silent error handler to catch BullMQ queue error events when Redis is offline
     });
   }
 
-  public triggerPythonScraper(providerId?: string): boolean {
-    if (this.isScraperRunning) {
-      this.logger.warn('Python Scraper is already running; skipping duplicate trigger.');
-      return false;
-    }
-
-    const scraperPath =
+  private resolveScraperPath(): string | null {
+    return (
       [
         path.resolve(process.cwd(), '../scraper/run_all.py'),
         path.resolve(process.cwd(), 'scraper/run_all.py'),
         path.resolve(__dirname, '../../../../scraper/run_all.py'),
         path.resolve(__dirname, '../../../scraper/run_all.py'),
-      ].find((p) => fs.existsSync(p)) ||
-      path.resolve(__dirname, '../../../../scraper/run_all.py');
+      ].find((p) => fs.existsSync(p)) ?? null
+    );
+  }
+
+  private isPythonAvailable(pythonBin: string): boolean {
+    const result = spawnSync(pythonBin, ['--version'], {
+      stdio: 'ignore',
+      timeout: 3000,
+    });
+    return !result.error && result.status === 0;
+  }
+
+  private async markStandaloneScrapeFailed(
+    providerId: string | undefined,
+    jobId: string,
+    reason: string,
+  ): Promise<void> {
+    const message = `Local scraper failed: ${reason}`.slice(0, 500);
+    try {
+      await Promise.all([
+        this.prisma.log.updateMany({
+          where: {
+            jobId,
+            status: 'RUNNING',
+            ...(providerId ? { providerId } : {}),
+          },
+          data: {
+            status: 'FAILED',
+            message,
+            finishedAt: new Date(),
+          },
+        }),
+        this.prisma.provider.updateMany({
+          where: {
+            lastStatus: 'RUNNING',
+            ...(providerId ? { id: providerId } : { isEnabled: true }),
+          },
+          data: { lastStatus: 'FAILED' },
+        }),
+      ]);
+    } catch (dbError) {
+      this.logger.error(
+        `Failed to update RUNNING status after scraper failure: ${dbError}`,
+      );
+    }
+  }
+
+  public triggerPythonScraper(providerId?: string, jobId?: string): boolean {
+    if (this.isScraperRunning) {
+      this.logger.warn('Python Scraper is already running; skipping duplicate trigger.');
+      return false;
+    }
+
+    const scraperPath = this.resolveScraperPath();
+    if (!scraperPath) {
+      this.logger.error('Python Scraper script (scraper/run_all.py) not found.');
+      return false;
+    }
+
+    const pythonBin = process.env.SCRAPER_PYTHON_BIN || 'python3';
+    if (!this.isPythonAvailable(pythonBin)) {
+      this.logger.error(`Python binary '${pythonBin}' is not available.`);
+      return false;
+    }
 
     const dbPath =
       [
@@ -56,7 +116,6 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       !envDbUrl || envDbUrl.startsWith('file:') || envDbUrl.endsWith('.db');
     const dbTarget = isSqlite ? dbPath : envDbUrl;
 
-    const pythonBin = process.env.SCRAPER_PYTHON_BIN || 'python3';
     const args = providerId
       ? [scraperPath, '--provider', providerId]
       : [scraperPath];
@@ -78,6 +137,13 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
           this.logger.error(`Python Scraper execution error: ${error.message}`);
           if (stderr) {
             this.logger.error(`Scraper stderr:\n${stderr.slice(-500)}`);
+          }
+          if (jobId) {
+            void this.markStandaloneScrapeFailed(
+              providerId,
+              jobId,
+              error.message,
+            );
           }
           return;
         }
@@ -125,6 +191,27 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private enqueueStandaloneScrape(
+    providerId: string | undefined,
+    reason: string,
+  ): string {
+    if (this.isScraperRunning) {
+      throw new ServiceUnavailableException(
+        'A local scraper run is already in progress. Please wait for it to finish.',
+      );
+    }
+
+    const jobId = `standalone-${randomUUID()}`;
+    const started = this.triggerPythonScraper(providerId, jobId);
+    if (!started) {
+      throw new ServiceUnavailableException(
+        `Scrape job cannot start: ${reason} and the local Python scraper is unavailable on this server.`,
+      );
+    }
+
+    return jobId;
+  }
+
   /**
    * Enqueue a scrape job for one or all providers.
    */
@@ -135,8 +222,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       this.configService.get<string>('ENABLE_REDIS') === 'false';
 
     if (isRedisDisabled) {
-      this.triggerPythonScraper(providerId);
-      return 'standalone-job-id';
+      return this.enqueueStandaloneScrape(providerId, 'Redis is disabled');
     }
 
     try {
@@ -153,8 +239,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       return (job.id as string) ?? 'local-job-id';
     } catch (error) {
       this.logger.warn(`Failed to enqueue job (Redis offline): ${error}`);
-      this.triggerPythonScraper(providerId);
-      return 'standalone-job-id';
+      return this.enqueueStandaloneScrape(providerId, 'Redis is offline');
     }
   }
 

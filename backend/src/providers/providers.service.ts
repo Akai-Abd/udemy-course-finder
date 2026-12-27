@@ -44,11 +44,11 @@ export class ProvidersService {
   async triggerScrape(
     providerId?: string,
   ): Promise<{ message: string; jobId: string }> {
+    const provider = providerId ? await this.findById(providerId) : null;
     const jobId = await this.jobsService.enqueueScrapeJob(providerId);
     const now = new Date();
 
-    if (providerId) {
-      const provider = await this.findById(providerId);
+    if (providerId && provider) {
       await this.providersRepository.update(providerId, {
         lastStatus: 'RUNNING',
         lastRunAt: now,

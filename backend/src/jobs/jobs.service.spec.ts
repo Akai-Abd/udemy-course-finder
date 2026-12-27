@@ -1,13 +1,31 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { getQueueToken } from '@nestjs/bullmq';
+import * as fs from 'node:fs';
+import * as childProcess from 'node:child_process';
 import { JobsService } from './jobs.service';
+import { PrismaService } from '../prisma/prisma.service';
+
+jest.mock('node:fs', () => ({
+  ...jest.requireActual('node:fs'),
+  existsSync: jest.fn(),
+}));
+
+jest.mock('node:child_process', () => ({
+  execFile: jest.fn(),
+  spawnSync: jest.fn(),
+}));
 
 describe('JobsService', () => {
   let service: JobsService;
   let mockQueue: any;
+  let mockConfig: { get: jest.Mock };
+  let mockPrisma: any;
 
   beforeEach(async () => {
+    jest.clearAllMocks();
+
     mockQueue = {
       add: jest.fn().mockResolvedValue({ id: 'job-1' }),
       on: jest.fn(),
@@ -21,14 +39,19 @@ describe('JobsService', () => {
       getDelayedCount: jest.fn().mockResolvedValue(0),
     };
 
+    mockConfig = { get: jest.fn().mockReturnValue(30) };
+
+    mockPrisma = {
+      provider: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      log: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         JobsService,
         { provide: getQueueToken('scrape-queue'), useValue: mockQueue },
-        {
-          provide: ConfigService,
-          useValue: { get: jest.fn().mockReturnValue(30) },
-        },
+        { provide: ConfigService, useValue: mockConfig },
+        { provide: PrismaService, useValue: mockPrisma },
       ],
     }).compile();
 
@@ -158,6 +181,91 @@ describe('JobsService', () => {
       const result = await service.getJobStatus('job-1');
       expect(result.status).toBe('unavailable');
       expect(result.progress).toBe(0);
+    });
+
+    it('should throw 503 when enqueueScrapeJob cannot reach Redis and local scraper script is missing', async () => {
+      mockQueue.add.mockRejectedValue(new Error('Redis down'));
+      (fs.existsSync as jest.Mock).mockReturnValue(false);
+
+      await expect(service.enqueueScrapeJob('prov-1')).rejects.toThrow(
+        ServiceUnavailableException,
+      );
+      expect(childProcess.execFile).not.toHaveBeenCalled();
+    });
+
+    it('should throw 503 when Redis is disabled and Python binary is unavailable', async () => {
+      mockConfig.get.mockImplementation((key: string, fallback?: unknown) =>
+        key === 'ENABLE_REDIS' ? 'false' : fallback,
+      );
+      (fs.existsSync as jest.Mock).mockReturnValue(true);
+      (childProcess.spawnSync as jest.Mock).mockReturnValue({
+        error: new Error('ENOENT'),
+        status: null,
+      });
+
+      await expect(service.enqueueScrapeJob()).rejects.toThrow(
+        ServiceUnavailableException,
+      );
+      expect(childProcess.execFile).not.toHaveBeenCalled();
+    });
+
+    it('should mark RUNNING provider and log rows as FAILED when local scraper subprocess fails', async () => {
+      mockConfig.get.mockImplementation((key: string, fallback?: unknown) =>
+        key === 'ENABLE_REDIS' ? 'false' : fallback,
+      );
+      (fs.existsSync as jest.Mock).mockReturnValue(true);
+      (childProcess.spawnSync as jest.Mock).mockReturnValue({
+        error: undefined,
+        status: 0,
+      });
+
+      let capturedCallback:
+        | ((err: Error | null, stdout: string, stderr: string) => void)
+        | undefined;
+      (childProcess.execFile as unknown as jest.Mock).mockImplementation(
+        (_bin: string, _args: string[], _opts: unknown, cb: any) => {
+          capturedCallback = cb;
+        },
+      );
+
+      const jobId = await service.enqueueScrapeJob('prov-1');
+      expect(jobId).toMatch(/^standalone-/);
+      expect(capturedCallback).toBeDefined();
+
+      capturedCallback!(new Error('Exited with code 1'), '', 'boom');
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(mockPrisma.log.updateMany).toHaveBeenCalledWith({
+        where: { jobId, status: 'RUNNING', providerId: 'prov-1' },
+        data: expect.objectContaining({
+          status: 'FAILED',
+          message: expect.stringContaining('Exited with code 1'),
+          finishedAt: expect.any(Date),
+        }),
+      });
+      expect(mockPrisma.provider.updateMany).toHaveBeenCalledWith({
+        where: { id: 'prov-1', lastStatus: 'RUNNING' },
+        data: { lastStatus: 'FAILED' },
+      });
+    });
+
+    it('should throw 503 instead of returning a fake job id when local scraper is already running', async () => {
+      mockConfig.get.mockImplementation((key: string, fallback?: unknown) =>
+        key === 'ENABLE_REDIS' ? 'false' : fallback,
+      );
+      (fs.existsSync as jest.Mock).mockReturnValue(true);
+      (childProcess.spawnSync as jest.Mock).mockReturnValue({
+        error: undefined,
+        status: 0,
+      });
+      (childProcess.execFile as unknown as jest.Mock).mockImplementation(
+        () => undefined,
+      );
+
+      await service.enqueueScrapeJob();
+      await expect(service.enqueueScrapeJob()).rejects.toThrow(
+        ServiceUnavailableException,
+      );
     });
   });
 });
