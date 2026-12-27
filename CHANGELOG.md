@@ -23,6 +23,7 @@
 
 ### Bug Fixes
 
+- Fix HTTP 500 error on `GET /courses?sortBy=expiring_soon` and `GET /courses/search?sortBy=expiring_soon` (also affecting the Dashboard `Expiring Coupons` card) by replacing the invalid Prisma `{ couponSources: { _min: { expiresAt: 'asc' } } }` relation `orderBy` in `CoursesRepository` with a parameterized `WITH ranked AS (...)` CTE supporting both PostgreSQL (`$n`, `ILIKE`) and SQLite (`?`, `LIKE`, `julianday(...)`, `1`/`0`), sorting dated matching coupons earliest-first, undated/zero-source courses last (tiebroken by `created_at DESC`), and scoping earliest expiry strictly to matching coupon sources (`isActive`, `isFree`, expiry window, and `providerId` when set)
 - Add missing Prisma migration (`backend/prisma/migrations/20261227150000_add_notifications/migration.sql`) for `NotificationType`, `notifications`, `notification_preferences`, and `push_subscriptions` to fix `/notifications` HTTP 500 errors on migrated PostgreSQL databases
 - Fix dashboard `/courses` HTTP 400 errors by sending `sortBy: "newest"` and `sortBy: "expiring_soon"` (instead of `sort: "newest"` / `sort: "expiring"`), initializing `/courses` sort state from `?sortBy=`, and replacing silent empty-state fallbacks on Dashboard `Newest Additions` and `Expiring Coupons` cards with loading/error states and retry actions
 - Fix unreadable dark-mode SVG axis ticks, cursor stroke, and dot fills in `TimeSeriesChart` by wrapping raw HSL CSS variables in `hsl(var(...))`
@@ -56,7 +57,7 @@
 
 ### Testing & Verification
 
-- Add unit tests for `semanticSearch`, `exportCourses`, `reportExpired`, and refresh-token revocation (`backend`: 17 suites, 109 passed tests), including PG case-insensitive search, filtered semantic search, UTC `timeRange=today`, `EmbeddingsService` lazy gating, `validateEnv`, `HealthController`, `SettingsService`/`SettingsController` masking & allowlist, password-change revocation, and offline Redis honesty
+- Add unit tests for `semanticSearch`, `exportCourses`, `reportExpired`, and refresh-token revocation (`backend`: 17 suites, 113 passed tests), including PG case-insensitive search, filtered semantic search, UTC `timeRange=today`, `expiring_soon` CTE sorting across PostgreSQL and in-memory SQLite (mixed timestamp formats, `NULL`-last ordering, and matching coupon scoping), `EmbeddingsService` lazy gating, `validateEnv`, `HealthController`, `SettingsService`/`SettingsController` masking & allowlist, password-change revocation, and offline Redis honesty
 - Enable `forbidNonWhitelisted: true` in `backend/test/courses.e2e-spec.ts` and add regression tests for `sortBy=newest`/`sortBy=expiring_soon` and rejecting unknown `sort` param (`backend` E2E: 6 suites, 24 passed tests)
 - Add regression tests for SQLite query rewriting, `NOW()` handling, `count_new_courses`, proxy credential redaction, SQLite placeholder-thumbnail `LIKE` matching, `NEW_COURSES` digest aggregation, `EXPIRING_SOON` deduplication, `detect_language()` non-English title detection & `None` fallback, and `run_all.py` pooling/failure logging/validation/`--provider` targeting (`scraper`: 7 files, 115 passed tests)
 

@@ -674,7 +674,7 @@ On first startup, `prisma db seed` creates:
 
 ### 13.1 Test File Inventory
 
-**Backend Unit Tests (17 test suites, 109 passed tests):**
+**Backend Unit Tests (17 test suites, 113 passed tests):**
 - `analytics.service.spec.ts` — Analytics calculation & time-series overview
 - `providers.repository.spec.ts` — Provider repository data access
 - `auth.service.spec.ts` — User authentication, JWT rotation, password-change revocation & blacklist
@@ -682,7 +682,7 @@ On first startup, `prisma db seed` creates:
 - `health.controller.spec.ts` — `/health` DB liveness check (200/503)
 - `jobs.service.spec.ts` — Scraper job scheduling, BullMQ queue & honest offline Redis handling
 - `providers.service.spec.ts` — Provider status management & health checks
-- `courses.repository.spec.ts` — Course queries, PG case-insensitive search, UTC `today` filter & expiry status
+- `courses.repository.spec.ts` — Course queries, PG case-insensitive search, UTC `today` filter, expiry status & `expiring_soon` CTE sorting (PG + SQLite)
 - `jwt-auth.guard.spec.ts` — JWT guard authentication & @Public() decorator bypass
 - `global-exception.filter.spec.ts` — Global exception filter & error response formatting
 - `courses.service.spec.ts` — Course business logic, filtered semantic search, CSV export & coupon expiry reporting
@@ -971,7 +971,7 @@ The scraper supports rotating HTTP proxies:
 | Semantic Search (pgvector) | ✅ Complete | HuggingFace all-MiniLM-L6-v2 embeddings |
 | Course Export (CSV/JSON) | ✅ Complete | All courses or favorites |
 | Enrolled / Click Tracking | ✅ Complete | Visual `OPENED` tags, `Hide Opened` toolbar toggle, optimistic local history updates |
-| Test Suites | ✅ Complete | 17 unit specs (109 passed tests), 6 E2E specs (24 passed tests), 7 pytest files (115 passed tests) |
+| Test Suites | ✅ Complete | 17 unit specs (113 passed tests), 6 E2E specs (24 passed tests), 7 pytest files (115 passed tests) |
 | SQLite Standalone Mode | ✅ Complete | `ENABLE_REDIS=false` for local dev without Docker |
 
 ### 16.2 Known Issues / Technical Debt

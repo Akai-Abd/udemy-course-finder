@@ -27,6 +27,7 @@ describe('Courses (e2e)', () => {
     },
     favorite: { count: jest.fn().mockResolvedValue(0) },
     provider: { count: jest.fn().mockResolvedValue(9) },
+    $queryRawUnsafe: jest.fn().mockResolvedValue([]),
   };
 
   const mockCache = {
