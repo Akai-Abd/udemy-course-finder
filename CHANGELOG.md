@@ -37,7 +37,7 @@
 - Share a single `Database` connection pool across worker threads in `scraper/run_all.py`, close scraper HTTP sessions, write `FAILED` log entries on provider exceptions, run bounded `validate_active_courses()` (configurable via `VALIDATE_ACTIVE_COURSES` and `VALIDATE_BATCH_SIZE`), support `--provider <name|id>`, and exit non-zero when all providers fail
 - Pass `--provider` from `JobsService.triggerPythonScraper()`, honor `SCRAPER_PYTHON_BIN`, log bounded `stderr`, and return honest errors/statuses (`503` / `unavailable`) when Redis is offline
 - Replace the simulated `800ms` proxy test delay on Settings page with an instant **Validate Syntax** check
-- Add GitHub Actions CI workflow (`.github/workflows/ci.yml`) running backend Jest unit + E2E + build, scraper pytest, and frontend `tsc` + `eslint` + build on push/PR
+- Add GitHub Actions CI workflow (`.github/workflows/ci.yml`) running backend Jest unit + E2E (with CI-scoped test env vars) + build, scraper pytest, and frontend `tsc` + `eslint` + build on push/PR
 - Update `TokenBlacklistService` mocks in backend E2E suites (`auth`, `courses`, `favorites`, `history`, `providers`) with `revokeUserTokens` and `isUserTokenRevoked` (6 suites, 22 passed tests)
 - Schedule `validate-active-courses` from Python's scheduler thread in `scraper/src/main.py` and remove dead BullMQ repeatable scheduling from `JobsService.onModuleInit()`
 - Track truly new course IDs via `count_new_courses()` in `scraper/src/pipeline/store.py` so notifications are only sent for newly discovered courses

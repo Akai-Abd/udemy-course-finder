@@ -35,6 +35,12 @@ jobs:
         run: npm test -- --no-coverage
 
       - name: Run E2E tests
+        env:
+          DATABASE_URL: file:./dev.db
+          ENABLE_REDIS: 'false'
+          ENABLE_SEMANTIC_SEARCH: 'false'
+          JWT_SECRET: ci-test-jwt-secret-not-for-production
+          JWT_REFRESH_SECRET: ci-test-refresh-secret-not-for-production
         run: npm run test:e2e
 
       - name: Build backend
