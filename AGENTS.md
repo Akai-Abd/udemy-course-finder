@@ -2,18 +2,23 @@
 
 ## Mandatory Documentation Rule
 
-Whenever you make any code, schema, config, or behavior change to this codebase (features, bug fixes, routes, UI controls, Server Actions, RPCs, migrations, environment variables, scripts, security hardening, architecture, or releases), update the affected sections of all three canonical docs in the same task:
+Whenever you make any code, schema, config, or behavior change to this codebase (features, bug fixes, routes, UI controls, API endpoints, Prisma schema/migrations, scraper sources, browser extension, environment variables, scripts, CI/CD workflows, security hardening, architecture, or releases), update the affected sections of all three canonical docs in the same task:
 
 1. **ALWAYS update `README.md`**:
-
+   Keep user- and developer-facing sections accurate: Overview, Architecture, Installation & Setup Guide (local SQLite, Docker Compose, Browser Extension), Troubleshooting & Known Issues, Features, Tech Stack, Supported Coupon Sources, API Endpoints, Development Setup (including scraper & test commands/counts), Project Structure, Free Cloud Deployment, and Environment Variables.
 
 2. **ALWAYS update `Udemy Course Finder.md` (PRD)**:
-
+   Keep technical specification sections in sync: System Architecture & data flow, Technology Stack, Database Schema (models, enums, indexes), Backend Modules, REST API Specification, Scraper Engine (jobs, queue protocol, providers, pipeline, config), Frontend Pages & Extension, Authentication & Security, Deployment, Environment Variables, Seed Data, Testing inventory, Project Structure, Operational Notes, and Current Project Status (implemented features vs. known issues/technical debt).
 
 3. **ALWAYS update `CHANGELOG.md`**:
-
+   Add concise, user-visible bullet points grouped by category matching the existing format (e.g., `Features`, `Bug Fixes`, `Security & Stability`, `Scraper Engine & Database`, `Automation & CI/CD`, `Refactoring & Performance`, `Testing & Verification`, `Documentation & Deployment`, `Chores`). Record work under the active `## [Unreleased]` heading unless explicitly cutting a versioned release (`## [x.y.z] - YYYY-MM-DD`).
 
 **Consistency & scope rules:**
+- Keep counts, names, versions, routes, API endpoints, coupon sources, env var names, test suite/test counts, scripts, and deployment/CI details identical across all three docs.
+- Update only the sections affected by the change; do not rewrite unrelated sections or document speculative/unimplemented behavior.
+- Document only verified facts (real file paths, actual commands run, and observed test results). Never copy secrets, tokens, or real `.env` values into docs—use variable names and placeholders only.
+- Note that `AGENTS.md` §11's general documentation guidance complements this rule; for any qualifying change, completing all three canonical doc updates is part of the Definition of Done (§12).
+- If a change is strictly a minor typo/formatting fix with no behavior, config, schema, or notable documentation impact, update only the affected file(s) and briefly note why the remaining canonical doc(s) did not change.
 
 
 
@@ -250,5 +255,4 @@ Verification:
 
 # Project Notes
 
-- Do not remind or prompt the user to enable Supabase `auth_leaked_password_protection` (Leaked Password Protection); it is intentionally deferred / Dashboard-only.
 - Always end responses with a concise Recommended next steps section only when necessary. Include clear, prioritized options and mark the best option as (Recommended), with a brief rationale or trade-off. If no meaningful next step is needed, omit the section entirely.
