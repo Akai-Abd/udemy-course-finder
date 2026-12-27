@@ -20,9 +20,10 @@ A lightweight Chromium & Firefox extension to 1-click batch enroll in fresh Udem
 
 1. Ensure you are **logged into Udemy** (`udemy.com`) in your browser.
 2. Click the extension icon on your toolbar.
-3. You'll see:
+3. Enter your Course Finder API endpoint (default `http://localhost:4000`) and sign in. For deployed HTTPS or custom hosts, the extension requests host permission on demand via `optional_host_permissions`.
+4. You'll see:
    - **Today's Free**: Fresh courses discovered today.
-   - **Untouched**: Courses you haven't opened yet.
-4. Click:
-   - **⚡ 1-Click Auto-Enroll All**: Automatically opens each course in the background, redeems the 100% discount, and closes the tab.
-   - **🌐 Open All in Tabs**: Opens up to 15 untouched course tabs at once.
+   - **Untouched**: Courses you haven't opened/enrolled yet (synced with `/history`).
+5. Click:
+   - **⚡ 1-Click Auto-Enroll All**: Opens each course in the background, verifies a Free / 100%-off signal (fails closed if price cannot be verified or coupon is expired), clicks enroll, syncs `ENROLLED` to `/history`, and closes the tab.
+   - **🌐 Open All in Tabs**: Opens up to 15 untouched course tabs at once and logs `CLICKED` history.
