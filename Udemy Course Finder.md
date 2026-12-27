@@ -641,6 +641,10 @@ cd frontend && npm install && npm run dev
 | `ENABLE_SEMANTIC_SEARCH` | No | auto | Lazy-load local MiniLM embeddings (`false` in SQLite mode by default, `true` on PostgreSQL) |
 | `ENABLE_SWAGGER` | No | `false` (prod) | Set to `true` to expose `/api` Swagger UI when `NODE_ENV=production` |
 | `SCRAPER_PYTHON_BIN` | No | `python3` | Python executable path for standalone `JobsService` fallback |
+| `GITHUB_DISPATCH_TOKEN` | No | — | Fine-grained GitHub PAT (`actions:write`) to dispatch `scrape.yml` when Redis is unavailable |
+| `GITHUB_REPO` | No | — | Target GitHub repository (`owner/repo`) for `workflow_dispatch` fallback |
+| `GITHUB_WORKFLOW_FILE` | No | `scrape.yml` | Workflow filename for `workflow_dispatch` fallback |
+| `GITHUB_WORKFLOW_REF` | No | `main` | Branch/ref for `workflow_dispatch` fallback |
 | **Frontend** ||||
 | `NEXT_PUBLIC_API_URL` | No | `http://localhost:4000` | Backend API URL |
 
@@ -674,14 +678,14 @@ On first startup, `prisma db seed` creates:
 
 ### 13.1 Test File Inventory
 
-**Backend Unit Tests (17 test suites, 122 passed tests):**
+**Backend Unit Tests (17 test suites, 127 passed tests):**
 - `analytics.service.spec.ts` — Analytics calculation & time-series overview
 - `providers.repository.spec.ts` — Provider repository data access
 - `auth.service.spec.ts` — User authentication, JWT rotation, password-change revocation & blacklist
 - `config.module.spec.ts` — Startup environment validation
 - `health.controller.spec.ts` — `/health` DB liveness check (200/503)
-- `jobs.service.spec.ts` — Scraper job scheduling, BullMQ queue, Python dependency check (`bs4`/`requests`/`langdetect` + `psycopg2` on PG), deferred local start, fail-closed `503` & `FAILED` status update on subprocess error
-- `providers.service.spec.ts` — Provider status management, health checks, `404` before enqueue, no `RUNNING` state on `503` & bulk `RUNNING` persistence before `startLocalScrape()`
+- `jobs.service.spec.ts` — Scraper job scheduling, BullMQ queue, GitHub Actions `workflow_dispatch` fallback (`GITHUB_DISPATCH_TOKEN`/`GITHUB_REPO`), Python dependency check (`bs4`/`requests`/`langdetect` + `psycopg2` on PG), deferred local start, fail-closed `503` & `FAILED` status update on subprocess error
+- `providers.service.spec.ts` — Provider status management, health checks, `404` before enqueue, no `RUNNING` state on `503`, bulk `RUNNING` persistence before `startLocalScrape()` & GitHub Actions dispatch log messages
 - `courses.repository.spec.ts` — Course queries, PG case-insensitive search, UTC `today` filter, expiry status & `expiring_soon` CTE sorting (PG + SQLite)
 - `jwt-auth.guard.spec.ts` — JWT guard authentication & @Public() decorator bypass
 - `global-exception.filter.spec.ts` — Global exception filter & error response formatting
@@ -971,7 +975,7 @@ The scraper supports rotating HTTP proxies:
 | Semantic Search (pgvector) | ✅ Complete | HuggingFace all-MiniLM-L6-v2 embeddings |
 | Course Export (CSV/JSON) | ✅ Complete | All courses or favorites |
 | Enrolled / Click Tracking | ✅ Complete | Visual `OPENED` tags, `Hide Opened` toolbar toggle, optimistic local history updates |
-| Test Suites | ✅ Complete | 17 unit specs (122 passed tests), 6 E2E specs (24 passed tests), 7 pytest files (115 passed tests) |
+| Test Suites | ✅ Complete | 17 unit specs (127 passed tests), 6 E2E specs (24 passed tests), 7 pytest files (115 passed tests) |
 | SQLite Standalone Mode | ✅ Complete | `ENABLE_REDIS=false` for local dev without Docker |
 
 ### 16.2 Known Issues / Technical Debt

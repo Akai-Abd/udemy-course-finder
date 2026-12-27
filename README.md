@@ -412,7 +412,7 @@ python -m src.main
 <summary><b>Click to view Testing commands</b></summary>
 
 ```bash
-# Backend unit tests (17 test suites, 122 tests)
+# Backend unit tests (17 test suites, 127 tests)
 cd backend && npm test
 
 # Backend unit tests with coverage
@@ -515,6 +515,10 @@ Key configuration (see `.env.example` for all options):
 | `ENABLE_SEMANTIC_SEARCH` | Enable local MiniLM embeddings (`false` in SQLite mode by default) | auto (PG: `true`, SQLite: `false`) |
 | `ENABLE_SWAGGER` | Expose `/api` Swagger docs when `NODE_ENV=production` | `false` in prod |
 | `SCRAPER_PYTHON_BIN` | Python binary used by standalone `JobsService` fallback | `python3` |
+| `GITHUB_DISPATCH_TOKEN` | Fine-grained GitHub PAT (`actions:write`) to dispatch `scrape.yml` when Redis is unavailable | — |
+| `GITHUB_REPO` | Target GitHub repository (`owner/repo`) for `workflow_dispatch` fallback | — |
+| `GITHUB_WORKFLOW_FILE` | Workflow filename for `workflow_dispatch` fallback | `scrape.yml` |
+| `GITHUB_WORKFLOW_REF` | Branch/ref for `workflow_dispatch` fallback | `main` |
 | `NEXT_PUBLIC_API_URL` | Frontend → Backend URL | `http://localhost:4001` |
 | `DEFAULT_ADMIN_EMAIL` | Initial admin email | `admin@localhost.local` |
 | `DEFAULT_ADMIN_PASSWORD` | Initial admin password | `ChangeMe123!` |

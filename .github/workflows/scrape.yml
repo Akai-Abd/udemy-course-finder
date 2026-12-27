@@ -4,7 +4,12 @@ on:
   schedule:
     # Runs every 12 hours (at 00:00 and 12:00 UTC)
     - cron: '0 */12 * * *'
-  workflow_dispatch: # Allows manual 1-click trigger from GitHub Actions tab
+  workflow_dispatch: # Allows manual 1-click trigger from GitHub Actions tab or API
+    inputs:
+      provider:
+        description: 'Optional provider name or database ID to scrape only one source'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -32,6 +37,11 @@ jobs:
       - name: Run Scraper
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          TARGET_PROVIDER: ${{ inputs.provider }}
         run: |
           test -n "$DATABASE_URL" || (echo "::error::DATABASE_URL secret is not set in GitHub repository secrets" && exit 1)
-          python scraper/run_all.py
+          if [ -n "$TARGET_PROVIDER" ]; then
+            python scraper/run_all.py --provider "$TARGET_PROVIDER"
+          else
+            python scraper/run_all.py
+          fi

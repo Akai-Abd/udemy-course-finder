@@ -328,4 +328,99 @@ describe('JobsService', () => {
       );
     });
   });
+
+  describe('GitHub Actions workflow_dispatch fallback', () => {
+    const originalFetch = global.fetch;
+
+    afterEach(() => {
+      global.fetch = originalFetch;
+    });
+
+    it('should dispatch scrape.yml via GitHub API when Redis is offline and dispatch env vars are set', async () => {
+      mockQueue.add.mockRejectedValue(new Error('Redis down'));
+      mockConfig.get.mockImplementation((key: string, fallback?: unknown) => {
+        const values: Record<string, string> = {
+          GITHUB_DISPATCH_TOKEN: 'ghp_test_token',
+          GITHUB_REPO: 'Akai-Abd/udemy-course-finder',
+          GITHUB_WORKFLOW_FILE: 'scrape.yml',
+          GITHUB_WORKFLOW_REF: 'main',
+        };
+        return values[key] ?? fallback;
+      });
+      const fetchMock = jest.fn().mockResolvedValue({ ok: true, status: 204 });
+      global.fetch = fetchMock;
+
+      const jobId = await service.enqueueScrapeJob('prov-1', {
+        deferLocalStart: true,
+      });
+
+      expect(jobId).toMatch(/^gh-dispatch-/);
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://api.github.com/repos/Akai-Abd/udemy-course-finder/actions/workflows/scrape.yml/dispatches',
+        expect.objectContaining({
+          method: 'POST',
+          headers: expect.objectContaining({
+            Authorization: 'Bearer ghp_test_token',
+            Accept: 'application/vnd.github+json',
+          }),
+          body: JSON.stringify({ ref: 'main', inputs: { provider: 'prov-1' } }),
+        }),
+      );
+      expect(childProcess.execFile).not.toHaveBeenCalled();
+    });
+
+    it('should omit inputs when dispatching scrape-all via GitHub API', async () => {
+      mockConfig.get.mockImplementation((key: string, fallback?: unknown) => {
+        const values: Record<string, string> = {
+          ENABLE_REDIS: 'false',
+          GITHUB_DISPATCH_TOKEN: 'ghp_test_token',
+          GITHUB_REPO: 'Akai-Abd/udemy-course-finder',
+        };
+        return values[key] ?? fallback;
+      });
+      const fetchMock = jest.fn().mockResolvedValue({ ok: true, status: 204 });
+      global.fetch = fetchMock;
+
+      const jobId = await service.enqueueScrapeJob();
+
+      expect(jobId).toMatch(/^gh-dispatch-/);
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://api.github.com/repos/Akai-Abd/udemy-course-finder/actions/workflows/scrape.yml/dispatches',
+        expect.objectContaining({
+          body: JSON.stringify({ ref: 'main' }),
+        }),
+      );
+    });
+
+    it('should throw 503 when GitHub API returns an error status', async () => {
+      mockConfig.get.mockImplementation((key: string, fallback?: unknown) => {
+        const values: Record<string, string> = {
+          ENABLE_REDIS: 'false',
+          GITHUB_DISPATCH_TOKEN: 'ghp_test_token',
+          GITHUB_REPO: 'Akai-Abd/udemy-course-finder',
+        };
+        return values[key] ?? fallback;
+      });
+      global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 403 });
+
+      await expect(service.enqueueScrapeJob()).rejects.toThrow(
+        /GitHub Actions dispatch failed \(HTTP 403\)/,
+      );
+    });
+
+    it('should throw 503 when GITHUB_DISPATCH_TOKEN is set without a valid GITHUB_REPO', async () => {
+      mockConfig.get.mockImplementation((key: string, fallback?: unknown) => {
+        const values: Record<string, string> = {
+          ENABLE_REDIS: 'false',
+          GITHUB_DISPATCH_TOKEN: 'ghp_test_token',
+          GITHUB_REPO: 'invalid-repo-value',
+        };
+        return values[key] ?? fallback;
+      });
+
+      await expect(service.enqueueScrapeJob()).rejects.toThrow(
+        ServiceUnavailableException,
+      );
+    });
+  });
 });

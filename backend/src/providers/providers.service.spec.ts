@@ -180,6 +180,22 @@ describe('ProvidersService', () => {
       );
       expect(jobsService.enqueueScrapeJob).not.toHaveBeenCalled();
     });
+
+    it('should log GitHub Actions dispatch message and skip startLocalScrape for gh-dispatch jobs', async () => {
+      jobsService.enqueueScrapeJob!.mockResolvedValue('gh-dispatch-abc');
+
+      const result = await service.triggerScrape();
+
+      expect(result.jobId).toBe('gh-dispatch-abc');
+      expect(result.message).toContain('GitHub Actions');
+      expect(repository.createLog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'RUNNING',
+          message: expect.stringContaining('GitHub Actions'),
+        }),
+      );
+      expect(jobsService.startLocalScrape).not.toHaveBeenCalled();
+    });
   });
 
   describe('testProvider', () => {

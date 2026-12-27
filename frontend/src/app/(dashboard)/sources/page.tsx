@@ -363,14 +363,31 @@ export default function SourcesPage() {
     [updateProvider]
   );
 
+  const extractErrorMessage = (error: unknown, fallback: string): string => {
+    const rawMsg = (
+      error as { response?: { data?: { message?: string | string[] } } }
+    )?.response?.data?.message;
+    if (Array.isArray(rawMsg)) {
+      return rawMsg.join(", ");
+    }
+    return typeof rawMsg === "string" && rawMsg.trim().length > 0
+      ? rawMsg
+      : fallback;
+  };
+
   const handleScrape = useCallback(
     (providerId?: string) => {
       triggerScrape.mutate(providerId, {
-        onSuccess: () =>
+        onSuccess: (response) => {
+          const message = (
+            response as { data?: { message?: string } } | undefined
+          )?.data?.message;
           toast.success(
-            providerId ? "Scrape triggered" : "Scrape All triggered"
-          ),
-        onError: () => toast.error("Failed to trigger scrape"),
+            message || (providerId ? "Scrape triggered" : "Scrape All triggered")
+          );
+        },
+        onError: (error) =>
+          toast.error(extractErrorMessage(error, "Failed to trigger scrape")),
       });
     },
     [triggerScrape]
@@ -379,8 +396,9 @@ export default function SourcesPage() {
   const handleTest = useCallback(
     (id: string) => {
       testProvider.mutate(id, {
-        onSuccess: () => toast.success("Connectivity test passed"),
-        onError: () => toast.error("Connectivity test failed"),
+        onSuccess: () => toast.success("Connectivity test queued"),
+        onError: (error) =>
+          toast.error(extractErrorMessage(error, "Connectivity test failed")),
       });
     },
     [testProvider]
@@ -389,8 +407,14 @@ export default function SourcesPage() {
   const handleRetry = useCallback(
     (id: string) => {
       retryProvider.mutate(id, {
-        onSuccess: () => toast.success("Retry queued"),
-        onError: () => toast.error("Failed to retry"),
+        onSuccess: (response) => {
+          const message = (
+            response as { data?: { message?: string } } | undefined
+          )?.data?.message;
+          toast.success(message || "Retry queued");
+        },
+        onError: (error) =>
+          toast.error(extractErrorMessage(error, "Failed to retry")),
       });
     },
     [retryProvider]

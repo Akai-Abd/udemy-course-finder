@@ -48,6 +48,7 @@ export class ProvidersService {
     const jobId = await this.jobsService.enqueueScrapeJob(providerId, {
       deferLocalStart: true,
     });
+    const isGitHubDispatch = jobId.startsWith('gh-dispatch-');
     const now = new Date();
 
     if (providerId && provider) {
@@ -60,7 +61,9 @@ export class ProvidersService {
           provider: { connect: { id: providerId } },
           jobId,
           status: 'RUNNING',
-          message: `Scraping ${provider.name} in background...`,
+          message: isGitHubDispatch
+            ? `Dispatched ${provider.name} scrape to GitHub Actions...`
+            : `Scraping ${provider.name} in background...`,
           coursesFound: 0,
           coursesAccepted: 0,
           coursesRejected: 0,
@@ -80,7 +83,9 @@ export class ProvidersService {
             provider: { connect: { id: p.id } },
             jobId,
             status: 'RUNNING',
-            message: `Scrape enqueued for ${p.name}...`,
+            message: isGitHubDispatch
+              ? `Dispatched ${p.name} scrape to GitHub Actions...`
+              : `Scrape enqueued for ${p.name}...`,
             coursesFound: 0,
             coursesAccepted: 0,
             coursesRejected: 0,
@@ -98,7 +103,9 @@ export class ProvidersService {
     this.logger.log(`Scrape triggered for ${target}, job: ${jobId}`);
 
     return {
-      message: `Scrape job enqueued for ${target}`,
+      message: isGitHubDispatch
+        ? `Scrape job dispatched to GitHub Actions for ${target}`
+        : `Scrape job enqueued for ${target}`,
       jobId,
     };
   }
@@ -141,6 +148,7 @@ export class ProvidersService {
     const jobId = await this.jobsService.enqueueScrapeJob(providerId, {
       deferLocalStart: true,
     });
+    const isGitHubDispatch = jobId.startsWith('gh-dispatch-');
     const now = new Date();
 
     await Promise.all([
@@ -152,7 +160,9 @@ export class ProvidersService {
         provider: { connect: { id: providerId } },
         jobId,
         status: 'RUNNING',
-        message: `Retrying scrape for ${provider.name}...`,
+        message: isGitHubDispatch
+          ? `Dispatched retry for ${provider.name} to GitHub Actions...`
+          : `Retrying scrape for ${provider.name}...`,
         coursesFound: 0,
         coursesAccepted: 0,
         coursesRejected: 0,
@@ -164,6 +174,11 @@ export class ProvidersService {
       this.jobsService.startLocalScrape(providerId, jobId);
     }
 
-    return { message: `Retry initiated for ${provider.name}`, jobId };
+    return {
+      message: isGitHubDispatch
+        ? `Retry dispatched to GitHub Actions for ${provider.name}`
+        : `Retry initiated for ${provider.name}`,
+      jobId,
+    };
   }
 }

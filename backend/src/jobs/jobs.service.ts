@@ -216,6 +216,117 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private getOptionalStringConfig(key: string): string {
+    const value = this.configService.get<unknown>(key);
+    return typeof value === 'string' ? value.trim() : '';
+  }
+
+  private getGitHubDispatchConfig(): {
+    token: string;
+    repo: string;
+    workflowFile: string;
+    ref: string;
+  } | null {
+    const token = this.getOptionalStringConfig('GITHUB_DISPATCH_TOKEN');
+    const repo = this.getOptionalStringConfig('GITHUB_REPO');
+
+    if (!token && !repo) {
+      return null;
+    }
+    if (!token) {
+      throw new ServiceUnavailableException(
+        'GitHub Actions dispatch is misconfigured: GITHUB_DISPATCH_TOKEN is missing.',
+      );
+    }
+    if (!repo || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) {
+      throw new ServiceUnavailableException(
+        'GitHub Actions dispatch is misconfigured: GITHUB_REPO must be formatted as owner/repo.',
+      );
+    }
+
+    const workflowFile =
+      this.getOptionalStringConfig('GITHUB_WORKFLOW_FILE') || 'scrape.yml';
+    if (!/^[A-Za-z0-9_.-]+\.ya?ml$/.test(workflowFile)) {
+      throw new ServiceUnavailableException(
+        'GitHub Actions dispatch is misconfigured: GITHUB_WORKFLOW_FILE must be a valid workflow filename.',
+      );
+    }
+
+    const ref = this.getOptionalStringConfig('GITHUB_WORKFLOW_REF') || 'main';
+    if (!ref || /[\r\n]/.test(ref)) {
+      throw new ServiceUnavailableException(
+        'GitHub Actions dispatch is misconfigured: GITHUB_WORKFLOW_REF is invalid.',
+      );
+    }
+
+    return { token, repo, workflowFile, ref };
+  }
+
+  private async dispatchGitHubWorkflow(
+    providerId?: string,
+  ): Promise<string> {
+    const config = this.getGitHubDispatchConfig();
+    if (!config) {
+      throw new ServiceUnavailableException(
+        'GitHub Actions dispatch is not configured.',
+      );
+    }
+
+    const url = `https://api.github.com/repos/${config.repo}/actions/workflows/${config.workflowFile}/dispatches`;
+    const body = providerId
+      ? { ref: config.ref, inputs: { provider: providerId } }
+      : { ref: config.ref };
+
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/vnd.github+json',
+          Authorization: `Bearer ${config.token}`,
+          'X-GitHub-Api-Version': '2022-11-28',
+          'Content-Type': 'application/json',
+          'User-Agent': 'udemy-course-finder-backend',
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (error) {
+      this.logger.error(
+        `GitHub Actions dispatch request failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      throw new ServiceUnavailableException(
+        'GitHub Actions scrape dispatch failed due to a network error or timeout.',
+      );
+    }
+
+    if (!response.ok) {
+      this.logger.error(
+        `GitHub Actions dispatch failed with HTTP ${response.status} for ${config.repo}/${config.workflowFile}`,
+      );
+      throw new ServiceUnavailableException(
+        `GitHub Actions dispatch failed (HTTP ${response.status}).`,
+      );
+    }
+
+    const jobId = `gh-dispatch-${randomUUID()}`;
+    this.logger.log(
+      `🚀 Dispatched GitHub Actions workflow ${config.workflowFile} (${config.ref}) job ${jobId}${providerId ? ` for provider ${providerId}` : ' (all providers)'}`,
+    );
+    return jobId;
+  }
+
+  private async enqueueWithoutRedis(
+    providerId: string | undefined,
+    reason: string,
+    deferLocalStart = false,
+  ): Promise<string> {
+    if (this.getGitHubDispatchConfig()) {
+      return this.dispatchGitHubWorkflow(providerId);
+    }
+    return this.enqueueStandaloneScrape(providerId, reason, deferLocalStart);
+  }
+
   private enqueueStandaloneScrape(
     providerId: string | undefined,
     reason: string,
@@ -253,7 +364,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       this.configService.get<string>('ENABLE_REDIS') === 'false';
 
     if (isRedisDisabled) {
-      return this.enqueueStandaloneScrape(
+      return this.enqueueWithoutRedis(
         providerId,
         'Redis is disabled',
         options?.deferLocalStart,
@@ -274,7 +385,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       return (job.id as string) ?? 'local-job-id';
     } catch (error) {
       this.logger.warn(`Failed to enqueue job (Redis offline): ${error}`);
-      return this.enqueueStandaloneScrape(
+      return this.enqueueWithoutRedis(
         providerId,
         'Redis is offline',
         options?.deferLocalStart,
