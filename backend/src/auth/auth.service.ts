@@ -68,15 +68,29 @@ export class AuthService {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     _refreshToken: string,
     jti?: string,
+    iat?: number,
   ): Promise<TokenResponseDto> {
     if (jti && (await this.tokenBlacklist.isBlacklisted(jti))) {
       throw new UnauthorizedException('Token has been revoked');
+    }
+
+    if (await this.tokenBlacklist.isUserTokenRevoked(userId, iat)) {
+      throw new UnauthorizedException('Session has been revoked');
     }
 
     const user = await this.usersService.findById(userId);
 
     if (!user) {
       throw new ForbiddenException('Access denied');
+    }
+
+    if (jti) {
+      const refreshExpiry =
+        this.configService.get<string>('JWT_REFRESH_EXPIRY') ?? '7d';
+      await this.tokenBlacklist.blacklist(
+        jti,
+        this.parseDurationToSeconds(refreshExpiry),
+      );
     }
 
     this.logger.log(`Token refreshed for user ${user.email}`);
@@ -129,6 +143,13 @@ export class AuthService {
 
     const newHash = await argon2.hash(newPassword);
     await this.usersService.updatePassword(userId, newHash);
+
+    const refreshExpiry =
+      this.configService.get<string>('JWT_REFRESH_EXPIRY') ?? '7d';
+    await this.tokenBlacklist.revokeUserTokens(
+      userId,
+      this.parseDurationToSeconds(refreshExpiry),
+    );
 
     this.logger.log(`Password changed for user ${user.email}`);
     return { message: 'Password changed successfully' };

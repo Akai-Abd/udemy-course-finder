@@ -62,6 +62,11 @@ export class TokenBlacklistService implements OnModuleInit, OnModuleDestroy {
   onModuleDestroy() {
     if (this.cleanupInterval) {
       clearInterval(this.cleanupInterval);
+      this.cleanupInterval = null;
+    }
+    if (this.redis) {
+      this.redis.disconnect();
+      this.redis = null;
     }
   }
 
@@ -100,18 +105,77 @@ export class TokenBlacklistService implements OnModuleInit, OnModuleDestroy {
       try {
         const result = await this.redis.get(jti);
         return result !== null;
-      } catch {
+      } catch (error) {
+        this.logger.warn(
+          `Redis blacklist lookup failed for JTI ${jti}: ${error}`,
+        );
         return false;
       }
     }
     return false;
   }
 
+  /**
+   * Revoke all tokens issued for a user at or before the current second.
+   */
+  async revokeUserTokens(userId: string, ttlSeconds: number): Promise<void> {
+    const revokedAtSec = Math.floor(Date.now() / 1000);
+    const key = `user:${userId}`;
+    const safeTtl = Math.max(ttlSeconds, 1);
+    this.memoryBlacklist.set(key, revokedAtSec);
+
+    if (this.redis) {
+      try {
+        await this.redis.set(key, String(revokedAtSec), 'EX', safeTtl);
+      } catch (error) {
+        this.logger.warn(
+          `Redis user revocation set failed for ${userId}: ${error}`,
+        );
+      }
+    }
+    this.logger.debug(
+      `Revoked tokens for user ${userId} issued <= ${revokedAtSec} (TTL: ${safeTtl}s)`,
+    );
+  }
+
+  /**
+   * Check if a token's `iat` predates the user's latest revocation timestamp.
+   */
+  async isUserTokenRevoked(userId: string, iat?: number): Promise<boolean> {
+    if (iat === undefined) {
+      return false;
+    }
+
+    const key = `user:${userId}`;
+    let revokedAtSec = this.memoryBlacklist.get(key);
+
+    if (this.redis) {
+      try {
+        const raw = await this.redis.get(key);
+        if (raw !== null) {
+          const parsed = Number(raw);
+          if (Number.isFinite(parsed)) {
+            revokedAtSec = Math.max(revokedAtSec ?? 0, parsed);
+          }
+        }
+      } catch (error) {
+        this.logger.warn(
+          `Redis user revocation lookup failed for ${userId}: ${error}`,
+        );
+      }
+    }
+
+    return revokedAtSec !== undefined && iat <= revokedAtSec;
+  }
+
   private cleanupExpired(): void {
     const now = Date.now();
-    for (const [jti, expiresAt] of this.memoryBlacklist) {
-      if (now >= expiresAt) {
-        this.memoryBlacklist.delete(jti);
+    for (const [key, value] of this.memoryBlacklist) {
+      if (key.startsWith('user:')) {
+        continue;
+      }
+      if (now >= value) {
+        this.memoryBlacklist.delete(key);
       }
     }
   }

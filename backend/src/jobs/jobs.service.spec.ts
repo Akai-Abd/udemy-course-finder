@@ -142,4 +142,22 @@ describe('JobsService', () => {
       });
     });
   });
+
+  describe('offline Redis honesty', () => {
+    it('should throw when enqueueTestJob fails because Redis is offline', async () => {
+      mockQueue.add.mockRejectedValue(new Error('Redis down'));
+
+      await expect(service.enqueueTestJob('prov-1')).rejects.toThrow(
+        /unavailable|offline/i,
+      );
+    });
+
+    it('should return unavailable status instead of fake completed when getJobStatus throws', async () => {
+      mockQueue.getJob.mockRejectedValue(new Error('Redis down'));
+
+      const result = await service.getJobStatus('job-1');
+      expect(result.status).toBe('unavailable');
+      expect(result.progress).toBe(0);
+    });
+  });
 });

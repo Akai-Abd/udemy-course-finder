@@ -52,7 +52,6 @@ export default function SettingsPage() {
 
   const [proxies, setProxies] = useState("");
   const [isSavingProxies, setIsSavingProxies] = useState(false);
-  const [isTestingProxies, setIsTestingProxies] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
 
   useEffect(() => {
@@ -81,45 +80,37 @@ export default function SettingsPage() {
   };
 
   const handleTestProxies = () => {
-    setIsTestingProxies(true);
-    setTestResult(null);
+    const lines = proxies.split("\n").map((l) => l.trim()).filter(Boolean);
+    if (lines.length === 0) {
+      setTestResult("No proxies listed to validate.");
+      return;
+    }
 
-    setTimeout(() => {
-      const lines = proxies.split("\n").map((l) => l.trim()).filter(Boolean);
-      if (lines.length === 0) {
-        setTestResult("No proxies listed to test.");
-        setIsTestingProxies(false);
-        return;
+    let valid = 0;
+    let invalid = 0;
+    const logs: string[] = [];
+
+    const proxyRegex = /^(https?|socks[45]):\/\/(?:([^:]+):([^@]+)@)?([^:]+):(\d+)$/;
+
+    lines.forEach((line, index) => {
+      const match = proxyRegex.test(line);
+      if (match) {
+        valid++;
+        logs.push(`Line ${index + 1}: Syntax OK (${line.split('@').pop()})`);
+      } else {
+        invalid++;
+        logs.push(`Line ${index + 1}: Syntax INVALID - Must be protocol://[user:pass@]host:port`);
       }
+    });
 
-      let valid = 0;
-      let invalid = 0;
-      const logs: string[] = [];
-
-      const proxyRegex = /^(https?|socks[45]):\/\/(?:([^:]+):([^@]+)@)?([^:]+):(\d+)$/;
-
-      lines.forEach((line, index) => {
-        const match = proxyRegex.test(line);
-        if (match) {
-          valid++;
-          logs.push(`Line ${index + 1}: Syntax OK (${line.split('@').pop()})`);
-        } else {
-          invalid++;
-          logs.push(`Line ${index + 1}: Syntax INVALID - Must be protocol://[user:pass@]host:port`);
-        }
-      });
-
-      setTestResult(
-        `Checked ${lines.length} proxy lines:\n` +
-          `✅ Valid Syntax: ${valid}\n` +
-          `❌ Invalid Syntax: ${invalid}\n\n` +
-          `Logs:\n` +
-          logs.join("\n") +
-          `\n\nNote: To verify physical connectivity, save this list and trigger a "Test Connection" from the Sources tab.`
-      );
-
-      setIsTestingProxies(false);
-    }, 800);
+    setTestResult(
+      `Checked ${lines.length} proxy line(s) (format only):\n` +
+        `✅ Valid Syntax: ${valid}\n` +
+        `❌ Invalid Syntax: ${invalid}\n\n` +
+        `Details:\n` +
+        logs.join("\n") +
+        `\n\nNote: Live connectivity is checked by running "Test Connection" on a source (requires Redis queue).`
+    );
   };
 
   const handlePasswordChange = async (e: React.FormEvent) => {
@@ -241,6 +232,10 @@ export default function SettingsPage() {
               onCheckedChange={(val) => updatePref.mutate({ onExpiringSoon: val })}
             />
           </div>
+
+          <p className="text-[10px] text-muted-foreground/80 font-medium px-1">
+            Alerts are delivered in-app to the notification bell as cycle digests. Browser push notifications are not enabled in this deployment.
+          </p>
         </CardContent>
       </Card>
 
@@ -461,11 +456,10 @@ export default function SettingsPage() {
                 type="button"
                 variant="outline"
                 onClick={handleTestProxies}
-                disabled={isTestingProxies || !proxies.trim()}
+                disabled={!proxies.trim()}
                 className="inline-flex items-center gap-2 rounded-xl h-9 px-4 text-xs font-bold border-border/40 hover:bg-muted/60"
               >
-                {isTestingProxies && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Test Proxies
+                Validate Syntax
               </Button>
             </div>
             

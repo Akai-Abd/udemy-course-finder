@@ -1,4 +1,10 @@
-import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnModuleInit,
+  OnModuleDestroy,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { ConfigService } from '@nestjs/config';
@@ -22,7 +28,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  public triggerPythonScraper(): boolean {
+  public triggerPythonScraper(providerId?: string): boolean {
     if (this.isScraperRunning) {
       this.logger.warn('Python Scraper is already running; skipping duplicate trigger.');
       return false;
@@ -50,21 +56,29 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       !envDbUrl || envDbUrl.startsWith('file:') || envDbUrl.endsWith('.db');
     const dbTarget = isSqlite ? dbPath : envDbUrl;
 
+    const pythonBin = process.env.SCRAPER_PYTHON_BIN || 'python3';
+    const args = providerId
+      ? [scraperPath, '--provider', providerId]
+      : [scraperPath];
+
     this.isScraperRunning = true;
-    this.logger.log(`🐍 Triggering Python Scraper: python3 ${scraperPath}`);
+    this.logger.log(`🐍 Triggering Python Scraper: ${pythonBin} ${args.join(' ')}`);
 
     execFile(
-      'python3',
-      [scraperPath],
+      pythonBin,
+      args,
       {
         env: { ...process.env, DATABASE_URL: dbTarget },
         timeout: 10 * 60 * 1000,
         maxBuffer: 5 * 1024 * 1024,
       },
-      (error, stdout) => {
+      (error, stdout, stderr) => {
         this.isScraperRunning = false;
         if (error) {
           this.logger.error(`Python Scraper execution error: ${error.message}`);
+          if (stderr) {
+            this.logger.error(`Scraper stderr:\n${stderr.slice(-500)}`);
+          }
           return;
         }
         this.logger.log(`✅ Python Scraper execution completed cleanly.`);
@@ -121,7 +135,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       this.configService.get<string>('ENABLE_REDIS') === 'false';
 
     if (isRedisDisabled) {
-      this.triggerPythonScraper();
+      this.triggerPythonScraper(providerId);
       return 'standalone-job-id';
     }
 
@@ -139,7 +153,7 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       return (job.id as string) ?? 'local-job-id';
     } catch (error) {
       this.logger.warn(`Failed to enqueue job (Redis offline): ${error}`);
-      this.triggerPythonScraper();
+      this.triggerPythonScraper(providerId);
       return 'standalone-job-id';
     }
   }
@@ -148,6 +162,12 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
    * Enqueue a provider connectivity test job.
    */
   async enqueueTestJob(providerId: string): Promise<string> {
+    if (this.configService.get<string>('ENABLE_REDIS') === 'false') {
+      throw new ServiceUnavailableException(
+        'Provider connectivity test queue is unavailable because Redis is disabled.',
+      );
+    }
+
     try {
       const job = await this.scrapeQueue.add(
         'test-provider',
@@ -165,7 +185,9 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
       return (job.id as string) ?? 'local-test-id';
     } catch (error) {
       this.logger.warn(`Failed to enqueue test job (Redis offline): ${error}`);
-      return 'standalone-test-id';
+      throw new ServiceUnavailableException(
+        'Provider connectivity test queue is unavailable because Redis is offline.',
+      );
     }
   }
 
@@ -206,11 +228,11 @@ export class JobsService implements OnModuleInit, OnModuleDestroy {
     } catch {
       return {
         jobId,
-        status: 'completed',
+        status: 'unavailable',
         data: {},
         result: null,
-        failedReason: null,
-        progress: 100,
+        failedReason: 'Job queue is unavailable',
+        progress: 0,
       };
     }
   }

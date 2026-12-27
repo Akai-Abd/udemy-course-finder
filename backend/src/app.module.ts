@@ -18,6 +18,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { EmbeddingsModule } from './embeddings/embeddings.module';
 import { SettingsModule } from './settings/settings.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { HealthController } from './health/health.controller';
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { NotificationsModule } from './notifications/notifications.module';
     CategoriesModule,
     JobsModule,
   ],
+  controllers: [HealthController],
   providers: [
     // Apply JWT auth guard globally — use @Public() decorator to opt out
     {

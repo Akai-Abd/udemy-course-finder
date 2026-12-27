@@ -49,6 +49,8 @@ describe('AuthService', () => {
     tokenBlacklist = {
       blacklist: jest.fn().mockResolvedValue(undefined),
       isBlacklisted: jest.fn().mockResolvedValue(false),
+      revokeUserTokens: jest.fn().mockResolvedValue(undefined),
+      isUserTokenRevoked: jest.fn().mockResolvedValue(false),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -98,18 +100,39 @@ describe('AuthService', () => {
   });
 
   describe('refreshTokens', () => {
-    it('should return new tokens for a valid user', async () => {
+    it('should return new tokens and blacklist rotated refresh token JTI', async () => {
       usersService.findById!.mockResolvedValue(mockUser as any);
+      configService.get!.mockImplementation((key: string) =>
+        key === 'JWT_REFRESH_EXPIRY' ? '7d' : '15m',
+      );
 
       const result = await service.refreshTokens(
         'user-1',
         'old-refresh-token',
         'valid-jti',
+        1700000000,
       );
 
       expect(result).toHaveProperty('accessToken');
       expect(result).toHaveProperty('refreshToken');
       expect(tokenBlacklist.isBlacklisted).toHaveBeenCalledWith('valid-jti');
+      expect(tokenBlacklist.isUserTokenRevoked).toHaveBeenCalledWith(
+        'user-1',
+        1700000000,
+      );
+      expect(tokenBlacklist.blacklist).toHaveBeenCalledWith(
+        'valid-jti',
+        7 * 24 * 60 * 60,
+      );
+    });
+
+    it('should reject refresh token issued before password change revocation', async () => {
+      tokenBlacklist.isUserTokenRevoked!.mockResolvedValue(true);
+
+      await expect(
+        service.refreshTokens('user-1', 'old-token', 'jti-1', 1000),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(usersService.findById).not.toHaveBeenCalled();
     });
 
     it('should reject a blacklisted refresh token JTI', async () => {
@@ -174,6 +197,10 @@ describe('AuthService', () => {
       expect(usersService.updatePassword).toHaveBeenCalledWith(
         'user-1',
         '$new-hash',
+      );
+      expect(tokenBlacklist.revokeUserTokens).toHaveBeenCalledWith(
+        'user-1',
+        expect.any(Number),
       );
     });
 

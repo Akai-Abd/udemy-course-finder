@@ -27,6 +27,8 @@ describe('Auth (e2e)', () => {
   const mockBlacklist = {
     blacklist: jest.fn().mockResolvedValue(undefined),
     isBlacklisted: jest.fn().mockResolvedValue(false),
+    revokeUserTokens: jest.fn().mockResolvedValue(undefined),
+    isUserTokenRevoked: jest.fn().mockResolvedValue(false),
     onModuleInit: jest.fn(),
   };
 

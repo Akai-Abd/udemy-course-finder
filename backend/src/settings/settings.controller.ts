@@ -5,6 +5,7 @@ import {
   Patch,
   Param,
   ForbiddenException,
+  BadRequestException,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -12,8 +13,17 @@ import {
   ApiResponse,
   ApiBearerAuth,
 } from '@nestjs/swagger';
+import { IsString, MaxLength } from 'class-validator';
 import { SettingsService } from './settings.service';
 import { CurrentUser } from '../common/decorators';
+
+const ALLOWED_SETTING_KEYS = new Set(['proxies']);
+
+export class UpdateSettingDto {
+  @IsString()
+  @MaxLength(10000)
+  value!: string;
+}
 
 @ApiTags('Settings')
 @ApiBearerAuth()
@@ -27,6 +37,12 @@ export class SettingsController {
     }
   }
 
+  private assertAllowedKey(key: string): void {
+    if (!ALLOWED_SETTING_KEYS.has(key)) {
+      throw new BadRequestException(`Unsupported setting key: ${key}`);
+    }
+  }
+
   @Get(':key')
   @ApiOperation({ summary: 'Get app setting value by key (Admin only)' })
   @ApiResponse({ status: 200, description: 'Setting value' })
@@ -35,6 +51,7 @@ export class SettingsController {
     @Param('key') key: string,
   ) {
     this.assertAdmin(role);
+    this.assertAllowedKey(key);
     const value = await this.settingsService.getSetting(key);
     return { key, value };
   }
@@ -45,10 +62,14 @@ export class SettingsController {
   async updateSetting(
     @CurrentUser('role') role: string,
     @Param('key') key: string,
-    @Body('value') value: string,
+    @Body() dto: UpdateSettingDto,
   ) {
     this.assertAdmin(role);
-    const updatedValue = await this.settingsService.updateSetting(key, value);
+    this.assertAllowedKey(key);
+    const updatedValue = await this.settingsService.updateSetting(
+      key,
+      dto.value,
+    );
     return { key, value: updatedValue };
   }
 }

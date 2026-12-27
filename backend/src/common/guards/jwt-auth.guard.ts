@@ -46,6 +46,16 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       }
     }
 
+    if (user?.id && typeof user.id === 'string' && typeof user.iat === 'number') {
+      const isRevoked = await this.tokenBlacklist.isUserTokenRevoked(
+        user.id,
+        user.iat,
+      );
+      if (isRevoked) {
+        throw new UnauthorizedException('Session has been revoked');
+      }
+    }
+
     return true;
   }
 

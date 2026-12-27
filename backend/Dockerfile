@@ -53,7 +53,9 @@ echo "Starting NestJS server..."
 node dist/src/main.js
 EOF
 
-RUN chmod +x /app/start.sh
+RUN chmod +x /app/start.sh && chown -R node:node /app
+
+USER node
 
 EXPOSE 4000
 

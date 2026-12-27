@@ -30,6 +30,8 @@ describe('Favorites (e2e)', () => {
 
   const mockBlacklist = {
     isBlacklisted: jest.fn().mockResolvedValue(false),
+    revokeUserTokens: jest.fn().mockResolvedValue(undefined),
+    isUserTokenRevoked: jest.fn().mockResolvedValue(false),
     onModuleInit: jest.fn(),
   };
 

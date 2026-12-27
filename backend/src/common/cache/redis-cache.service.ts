@@ -65,21 +65,19 @@ export class RedisCacheService implements OnModuleInit, OnModuleDestroy {
   onModuleDestroy() {
     if (this.cleanupInterval) {
       clearInterval(this.cleanupInterval);
+      this.cleanupInterval = null;
+    }
+    if (this.redis) {
+      this.redis.disconnect();
+      this.redis = null;
     }
   }
 
   /**
    * Get a cached value by key. Returns null if not found or on error.
+   * Uses Redis exclusively when connected to prevent stale L1 drift across replicas.
    */
   async get<T>(key: string): Promise<T | null> {
-    const entry = this.memoryCache.get(key);
-    if (entry) {
-      if (Date.now() < entry.expiresAt) {
-        return entry.value as T;
-      }
-      this.memoryCache.delete(key);
-    }
-
     if (this.redis) {
       try {
         const raw = await this.redis.get(key);
@@ -89,6 +87,14 @@ export class RedisCacheService implements OnModuleInit, OnModuleDestroy {
         return null;
       }
     }
+
+    const entry = this.memoryCache.get(key);
+    if (entry) {
+      if (Date.now() < entry.expiresAt) {
+        return entry.value as T;
+      }
+      this.memoryCache.delete(key);
+    }
     return null;
   }
 
@@ -96,16 +102,17 @@ export class RedisCacheService implements OnModuleInit, OnModuleDestroy {
    * Set a cached value with a TTL in seconds.
    */
   async set(key: string, value: unknown, ttlSeconds: number): Promise<void> {
-    const expiresAt = Date.now() + Math.max(ttlSeconds, 1) * 1000;
-    this.memoryCache.set(key, { value, expiresAt });
-
     if (this.redis) {
       try {
         await this.redis.set(key, JSON.stringify(value), 'EX', ttlSeconds);
+        return;
       } catch (error) {
         this.logger.warn(`Redis cache set failed for key ${key}: ${error}`);
       }
     }
+
+    const expiresAt = Date.now() + Math.max(ttlSeconds, 1) * 1000;
+    this.memoryCache.set(key, { value, expiresAt });
   }
 
   /**

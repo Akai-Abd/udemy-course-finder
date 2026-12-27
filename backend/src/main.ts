@@ -53,23 +53,30 @@ async function bootstrap() {
   app.useGlobalFilters(new GlobalExceptionFilter());
 
   // ───────────── Swagger ─────────────
-  const config = new DocumentBuilder()
-    .setTitle('Udemy Course Finder API')
-    .setDescription(
-      'REST API for the Udemy Course Finder — aggregates free Udemy courses from 10 coupon sources',
-    )
-    .setVersion('1.0')
-    .addBearerAuth()
-    .build();
+  const enableSwagger =
+    process.env.NODE_ENV !== 'production' ||
+    process.env.ENABLE_SWAGGER === 'true';
+  if (enableSwagger) {
+    const config = new DocumentBuilder()
+      .setTitle('Udemy Course Finder API')
+      .setDescription(
+        'REST API for the Udemy Course Finder — aggregates free Udemy courses from 10 coupon sources',
+      )
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
 
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api', app, document);
+    const document = SwaggerModule.createDocument(app, config);
+    SwaggerModule.setup('api', app, document);
+  }
 
   // ───────────── Start ─────────────
   const port = process.env.BACKEND_PORT || 4000;
   await app.listen(port, '0.0.0.0');
   logger.log(`🚀 Backend API running on http://localhost:${port}`);
-  logger.log(`📚 Swagger docs at http://localhost:${port}/api`);
+  if (enableSwagger) {
+    logger.log(`📚 Swagger docs at http://localhost:${port}/api`);
+  }
 }
 
 void bootstrap();
